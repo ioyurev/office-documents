@@ -1,0 +1,80 @@
+[project]
+name = "office-documents"
+version = "0.1.0"
+description = "Deterministic OOXML inspection and editing toolkit for office documents"
+requires-python = ">=3.11"
+dependencies = [
+    "lxml>=6.2.1",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    # --- Конфликты правил и совместимость с форматтером ruff-format ---
+    "D203",    # incorrect-blank-line-before-class: конфликтует с D211
+    "D213",    # multi-line-summary-second-line: конфликтует с D212
+    "COM812",  # missing-trailing-comma: конфликтует с форматтером ruff-format
+    "ISC001",  # single-line-implicit-string-concatenation: конфликтует с форматтером ruff-format
+    "E501",    # line-too-long: длинные строки CLI-описаний и таблиц (код переносит ruff-format)
+    # --- Систематически несовместимые с природой проекта ---
+    "RUF001",  # ambiguous-unicode-character-string: кириллица и типографика (–, ×, α) в тестах и текстах
+    "RUF002",  # ambiguous-unicode-character-docstring: кириллица в docstrings
+    "RUF003",  # ambiguous-unicode-character-comment: кириллица в комментариях
+    "RUF102",  # invalid-rule-code: защита меток # noqa: PU001 / MI001 корневых AST-чекеров
+    "CPY001",  # missing-copyright-notice: copyright-заголовок в каждом файле не требуется
+    "TRY003",  # raise-vanilla-args: информативные диагностические сообщения напрямую в исключениях
+    "EM101",   # raw-string-in-exception: строковый литерал напрямую в raise
+    "EM102",   # f-string-in-exception: f-строка напрямую в raise с контекстом ошибки
+    "D105",    # undocumented-magic-method: тривиальные магические методы не требуют docstring
+    "D107",    # undocumented-public-init: параметры __init__ описаны в docstring класса
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = [
+    "S101",    # assert: штатный механизм проверок pytest
+    "INP001",  # implicit-namespace-package: каталог tests/ намеренно без __init__.py
+    "D100",    # undocumented-public-module: docstrings модулей тестов не обязательны
+    "D101",    # undocumented-public-class: docstrings тестовых классов не обязательны
+    "D102",    # undocumented-public-method: docstrings тестовых методов не обязательны
+    "D103",    # undocumented-public-function: docstrings тестовых функций и фикстур не обязательны
+    "D104",    # undocumented-public-package: docstrings тестовых пакетов не обязательны
+    "PLR2004", # magic-value-comparison: ожидаемые эталонные числа и длины в assert-проверках
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["scripts"]
+
+[tool.mypy]
+mypy_path = "$MYPY_CONFIG_FILE_DIR/scripts"
+explicit_package_bases = true
+strict = true
+
+[tool.vulture]
+exclude = [".venv", ".pytest_cache", ".ruff_cache", ".mypy_cache"]
+ignore_decorators = ["@pytest.fixture"]
+ignore_names = [
+    # Значения StrEnum конструируются динамически из JSON/CLI через Enum(val)
+    "ACADEMIC",
+    "CONTINUE",
+    "LEFT",
+    "RIGHT",
+    "MARKDOWN",
+    # Поля dataclass DocxStats читаются динамически через getattr() и asdict()
+    "comment_ends",
+    "comment_refs",
+]
+min_confidence = 60
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.7",
+    "types-lxml>=2026.2.16",
+    "vulture>=2.16",
+]

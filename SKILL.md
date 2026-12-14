@@ -1,0 +1,39 @@
+---
+name: office-documents
+description: Deterministic inspection and editing of office documents (.docx OOXML, styles, tables, formulas, embedded images, Word comments, and media cleanup). Use this skill whenever a task requires inspecting, patching, formatting, normalizing styles, or replacing tables and figures in .docx files cleanly without corrupting equations or drawings. Not for prose style editing or scientific argumentation without document file operations.
+compatibility: Requires Python 3.11+ and uv. Uses lxml for deterministic OOXML processing.
+metadata:
+  context-categories: |
+    Код:
+      description: "Пакет детерминированного OOXML-патчера и инспектора офисных документов (scripts/)"
+      patterns:
+        - scripts/**
+    Тесты:
+      description: "Автотесты офисного патчера и очистки медиа (tests/)"
+      patterns:
+        - tests/**
+    Конфиги и метаданные:
+      description: "Конфигурация сборки, линтинга, прекоммит-хуков, AGENTS.md и .gitignore скилла office-documents"
+      patterns:
+        - pyproject.toml
+        - .pre-commit-config.yaml
+        - AGENTS.md
+        - .gitignore
+---
+
+# Office Documents Toolkit
+
+## Core Capabilities
+
+- **Read-only OOXML Inspection:** Inspect paragraph structure, styles (`word/styles.xml`), `pPr`/`rPr` formatting signatures, protected `<m:oMath>`/`<w:object>`/`<w:drawing>` nodes, comments, tables, and text segments before editing.
+- **Deterministic Patching:** Apply exact-anchor paragraph edits, cross-run substring replacements, inline markup (`<b>`, `<i>`, `<hl:color>`, `_{...}`, `^{...}`), native Word tables, Word comments, media replacement (PNG/TIFF/JPEG + `<asvg:svgBlip>`), style normalization, and orphaned media cleanup.
+
+## Operational Gotchas
+
+1. Always inspect a target `.docx` upfront so `replace_substring` targets contiguous text segments and avoids `<w:fldChar>` field splits.
+2. Multiple `insert_after` edits targeting the same anchor are inserted in LIFO order immediately after the anchor; order them bottom-to-top to preserve forward sequence.
+3. In paragraphs mixing `<m:oMath>` and plain text formulas with `vertAlign`, restrict `replace_substring` spans to plain-text segments between formulas.
+
+## Available Scripts
+
+- **`scripts/docx_patch.py`** — CLI entrypoint (`--inspect` for read-only structure/styles/segments analysis, `--dry-run`, `--candidate`, `--format json|markdown`) backed by `scripts/docx_lib/`. Run `uv run --script scripts/docx_patch.py --help` for exit codes and flags, and run skill tests with `uv run --directory .agents/skills/office-documents pytest -q`.

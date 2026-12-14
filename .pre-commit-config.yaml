@@ -1,0 +1,47 @@
+# Static analysis for the office-documents skill.
+# Run all hooks manually with: uv run pre-commit run --all-files
+exclude: '^(\.venv/|\.pytest_cache/|\.ruff_cache/|\.mypy_cache/)'
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.15.22
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy (strict contour)
+        entry: uv run --directory scripts mypy .
+        language: system
+        pass_filenames: false
+        files: ^scripts/.*\.py$
+
+      - id: vulture
+        name: Run vulture (dead code detector)
+        entry: uv run vulture .
+        language: system
+        pass_filenames: false
+        files: \.py$
+
+      - id: check-positional-unpacking
+        name: check positional unpacking from function calls
+        entry: uv run python -c "import pathlib, subprocess, sys; p = pathlib.Path('../../../scripts/check_positional_unpacking.py'); sys.exit(subprocess.call([sys.executable, str(p), '--strict', 'scripts', 'tests']) if p.is_file() else 0)"
+        language: system
+        pass_filenames: false
+        files: \.py$
+
+      - id: check-magic-indexing
+        name: check magic literal indexing
+        entry: uv run python -c "import pathlib, subprocess, sys; p = pathlib.Path('../../../scripts/check_magic_indexing.py'); sys.exit(subprocess.call([sys.executable, str(p), '--strict', 'scripts', 'tests']) if p.is_file() else 0)"
+        language: system
+        pass_filenames: false
+        files: \.py$
+
+      - id: check-module-length
+        name: check module line length
+        entry: uv run python -c "import pathlib, subprocess, sys; p = pathlib.Path('../../../scripts/check_module_length.py'); sys.exit(subprocess.call([sys.executable, str(p), 'scripts', 'tests']) if p.is_file() else 0)"
+        language: system
+        pass_filenames: false
+        files: \.py$
