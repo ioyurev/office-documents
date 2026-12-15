@@ -39,6 +39,7 @@ metadata:
 1. Always inspect a target `.docx` upfront so `replace_substring` targets contiguous text segments and avoids `<w:fldChar>` field splits.
 2. Multiple `insert_after` edits targeting the same anchor are inserted in LIFO order immediately after the anchor; order them bottom-to-top to preserve forward sequence.
 3. In paragraphs mixing `<m:oMath>` and plain text formulas with `vertAlign`, restrict `replace_substring` spans to plain-text segments between formulas.
+4. `replace_substring` matches raw `<w:t>` XML text without normalizing `\u00a0` (NBSP), `\u202f`, `\u200b`, or repeated spaces; `--inspect` emits `segments(...)` via `repr()` whenever raw paragraph text differs from normalized text so exact characters (e.g., `\xa0`) can be copied into `old`.
 
 ## Available Scripts
 

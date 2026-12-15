@@ -152,8 +152,11 @@ def _inspect_single_paragraph(
         if cid is not None and cid not in c_ids:
             c_ids.append(cid)
             acc.comment_to_paras.setdefault(cid, []).append(idx)
+    raw_text = paragraph_text(p)
+    norm_text = normalize_text(raw_text)
     segs_raw = collect_text_segments(p)
     seg_texts = tuple("".join(t.text or "" for t in seg) for seg in segs_raw)
+    has_hidden_ws = bool(seg_texts) and raw_text != norm_text
     info = ParagraphInfo(
         index=idx,
         in_table=in_table,
@@ -162,8 +165,8 @@ def _inspect_single_paragraph(
         hyperlinks=len(p.findall(f".//{W}hyperlink")),
         comment_ids=tuple(c_ids),
         drawing_rids=extract_drawing_rids(p),
-        text=normalize_text(paragraph_text(p)),
-        segments=seg_texts if (bool(prot_found) or len(seg_texts) > 1) else (),
+        text=norm_text,
+        segments=(seg_texts if (bool(prot_found) or len(seg_texts) > 1 or has_hidden_ws) else ()),
         ppr_sig=psig,
         rpr_sigs=run_res.run_sigs,
     )

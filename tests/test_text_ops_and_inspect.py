@@ -178,3 +178,35 @@ def test_inspector_ooxml_file_and_markdown(
 
     assert M_NS in etree.tostring(etree.fromstring(sample_parts.document_xml), encoding="unicode")
     assert R_NS in etree.tostring(etree.fromstring(sample_parts.document_xml), encoding="unicode")
+
+
+def test_inspector_exposes_segments_for_single_segment_nbsp(
+    sample_parts: OoxmlParts,
+) -> None:
+    doc_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<w:document xmlns:w="{W_NS}" '
+        f'xmlns:m="{M_NS}" xmlns:r="{R_NS}">'
+        "<w:body>"
+        "<w:p><w:r><w:t>Normal text</w:t></w:r></w:p>"
+        "<w:p><w:r><w:t>SmS–\u00a0Sm</w:t></w:r></w:p>"
+        "</w:body></w:document>"
+    ).encode()
+    report = inspect_ooxml(
+        OoxmlParts(
+            document_xml=doc_xml,
+            content_types_xml=sample_parts.content_types_xml,
+            rels_xml=sample_parts.rels_xml,
+        ),
+        target="nbsp.docx",
+        size_bytes=100,
+    )
+    paras = iter(report.paragraphs)
+    p_plain = next(paras)
+    p_nbsp = next(paras)
+    assert p_plain.segments == ()
+    assert p_nbsp.text == "SmS– Sm"
+    assert p_nbsp.segments == ("SmS–\u00a0Sm",)
+
+    md = render_inspect_markdown(report)
+    assert "segments(1): ['SmS–\\xa0Sm']" in md
