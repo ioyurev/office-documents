@@ -124,6 +124,7 @@ class SubstringReplacement:
     set_bold: bool | None = None
     set_italic: bool | None = None
     whole_segment: bool = False
+    in_math: bool = False
 
 
 @dataclass(frozen=True)

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from lxml import etree
 
-from docx_lib.constants import COMMENTS_REL_TYPE, CT, REL, XML_SPACE, R, W
+from docx_lib.constants import COMMENTS_REL_TYPE, CT, REL, XML_SPACE, M, R, W
 from docx_lib.markup import (
     build_base_rpr,
     build_span_base_rpr,
@@ -150,6 +150,34 @@ def collect_text_segments(p: etree._Element) -> list[list[etree._Element]]:
             current = []
     if current:
         segments.append(current)
+    return segments
+
+
+def _collect_math_container_segments(parent: etree._Element) -> list[list[etree._Element]]:
+    segments: list[list[etree._Element]] = []
+    current: list[etree._Element] = []
+    for child in parent:
+        if child.tag == f"{M}r":
+            t_nodes = child.findall(f"{M}t")
+            if t_nodes:
+                current.extend(t_nodes)
+            elif current:
+                segments.append(current)
+                current = []
+        elif current:
+            segments.append(current)
+            current = []
+    if current:
+        segments.append(current)
+    return segments
+
+
+def collect_math_segments(p: etree._Element) -> list[list[etree._Element]]:
+    """Group contiguous <m:t> nodes inside each <m:oMath> container element."""
+    segments: list[list[etree._Element]] = []
+    for omath in p.iter(f"{M}oMath"):
+        for parent in omath.iter():
+            segments.extend(_collect_math_container_segments(parent))
     return segments
 
 
@@ -379,10 +407,10 @@ def apply_substring_replacements(
     edit_id: str,
     p_idx: int,
 ) -> int:
-    """Apply ordered substring replacements across plain-text segments of a paragraph."""
+    """Apply ordered substring replacements across plain-text or oMath segments of p."""
     total_all = 0
     for rep in replacements:
-        segments = collect_text_segments(p)
+        segments = collect_math_segments(p) if rep.in_math else collect_text_segments(p)
         replaced = sum(_replace_in_segment(seg_nodes, rep) for seg_nodes in segments)
         if replaced == 0:
             raise AnchorMatchError(f"Edit {edit_id} @ p#{p_idx}: substring {rep.old!r} not found.")

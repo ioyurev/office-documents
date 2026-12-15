@@ -136,10 +136,17 @@ def _parse_single_replacement(
     si_raw = _parse_rep_opt_bool(r_item, "set_italic", edit_id=edit_id, r_idx=r_idx)
     cva_val = _parse_rep_flag(r_item, "clear_vert_align", edit_id=edit_id, r_idx=r_idx)
     ws_val = _parse_rep_flag(r_item, "whole_segment", edit_id=edit_id, r_idx=r_idx)
-    if payload.markup is not None and (cva_val or sb_raw is not None or si_raw is not None):
+    in_math_val = _parse_rep_flag(r_item, "in_math", edit_id=edit_id, r_idx=r_idx)
+    has_rpr_flags = cva_val or sb_raw is not None or si_raw is not None
+    if payload.markup is not None and has_rpr_flags:
         raise ValueError(
             f"Edit {edit_id}: replacement #{r_idx} cannot combine 'markup' with "
             "'clear_vert_align', 'set_bold', or 'set_italic'."
+        )
+    if in_math_val and (payload.markup is not None or has_rpr_flags):
+        raise ValueError(
+            f"Edit {edit_id}: replacement #{r_idx} cannot combine 'in_math' with "
+            "'markup', 'clear_vert_align', 'set_bold', or 'set_italic'."
         )
     return SubstringReplacement(
         old=old_val,
@@ -150,6 +157,7 @@ def _parse_single_replacement(
         set_bold=sb_raw,
         set_italic=si_raw,
         whole_segment=ws_val,
+        in_math=in_math_val,
     )
 
 
@@ -212,8 +220,10 @@ def _validate_edit_spec(spec: EditSpec) -> None:
         )
     if spec.op in (PatchOp.INSERT_TABLE_AFTER, PatchOp.REPLACE_WITH_TABLE) and spec.table is None:
         raise ValueError(f"Edit {spec.edit_id}: op={spec.op} requires 'table'.")
-    if spec.op is PatchOp.FORMAT_ONLY and spec.p_format is None:
-        raise ValueError(f"Edit {spec.edit_id}: op=format_only requires 'p_format'.")
+    if spec.op is PatchOp.FORMAT_ONLY and spec.p_format is None and spec.target_width_cm is None:
+        raise ValueError(
+            f"Edit {spec.edit_id}: op=format_only requires 'p_format' or 'target_width_cm'."
+        )
     if spec.op is PatchOp.REPLACE_MEDIA and spec.media_path is None:
         raise ValueError(f"Edit {spec.edit_id}: op=replace_media requires 'media_path'.")
 

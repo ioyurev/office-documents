@@ -28,6 +28,7 @@ from docx_lib.image_headers import read_image_dimensions
 from docx_lib.models import (
     AnchorMatchError,
     DocxPatchError,
+    ImageDimensions,
     MediaInput,
     MediaReplaceOutcome,
     MediaWrite,
@@ -36,8 +37,6 @@ from docx_lib.ole_objects import replace_object_with_drawing
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-
-    from docx_lib.models import ImageDimensions
 
 
 @dataclass(frozen=True)
@@ -192,6 +191,37 @@ def _update_drawing_aspect_ratio(
         for sp_pr in drawing.iter(f"{PIC}spPr"):
             for ext_el in sp_pr.iter(f"{A}ext"):
                 _apply_extent_dims(ext_el, dims, target_cx_emu)
+
+
+def resize_paragraph_drawing(
+    p: etree._Element,
+    *,
+    target_width_cm: float,
+    edit_id: str,
+    paragraph_index: int,
+) -> None:
+    """Proportionally resize a single <w:drawing> in paragraph p to target_width_cm."""
+    drawings = list(p.iter(f"{W}drawing"))
+    if len(drawings) != 1:
+        raise AnchorMatchError(
+            f"Edit {edit_id} @ p#{paragraph_index}: target_width_cm on format_only "
+            f"requires exactly 1 <w:drawing>, found {len(drawings)}."
+        )
+    drawing = next(iter(drawings))
+    wp_ext = drawing.find(f".//{WP}extent")
+    if wp_ext is None:
+        raise DocxPatchError(
+            f"Edit {edit_id} @ p#{paragraph_index}: drawing has no <wp:extent> element."
+        )
+    cx_raw = wp_ext.get("cx", "")
+    cy_raw = wp_ext.get("cy", "")
+    if not (cx_raw.isdigit() and cy_raw.isdigit() and int(cx_raw) > 0 and int(cy_raw) > 0):
+        raise DocxPatchError(
+            f"Edit {edit_id} @ p#{paragraph_index}: invalid drawing extent "
+            f"cx={cx_raw!r}, cy={cy_raw!r}."
+        )
+    dims = ImageDimensions(width=int(cx_raw), height=int(cy_raw))
+    _update_drawing_aspect_ratio(p, dims, target_width_cm=target_width_cm)
 
 
 def _replace_blip_target(

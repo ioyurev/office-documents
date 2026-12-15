@@ -210,3 +210,52 @@ def test_inspector_exposes_segments_for_single_segment_nbsp(
 
     md = render_inspect_markdown(report)
     assert "segments(1): ['SmS–\\xa0Sm']" in md
+
+
+def test_replace_substring_in_math_preserves_structure_and_prose() -> None:
+    doc_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<w:document xmlns:w="{W_NS}" '
+        f'xmlns:m="{M_NS}" xmlns:r="{R_NS}">'
+        "<w:body><w:p>"
+        "<w:r><w:t>E text m,1 </w:t></w:r>"
+        "<m:oMath>"
+        "<m:sSub><m:e><m:r><m:t>T</m:t></m:r></m:e>"
+        "<m:sub><m:r><m:t>m</m:t></m:r><m:r><m:t>,1</m:t></m:r></m:sub></m:sSub>"
+        "<m:sSup><m:e><m:r><m:t>G</m:t></m:r></m:e>"
+        "<m:sup><m:r><m:t>E</m:t></m:r></m:sup></m:sSup>"
+        "</m:oMath>"
+        "</w:p></w:body></w:document>"
+    ).encode()
+    doc_root = etree.fromstring(doc_xml)
+    p_el = doc_root.find(f".//{{{W_NS}}}p")
+    assert p_el is not None
+
+    cnt = apply_substring_replacements(
+        p_el,
+        (
+            SubstringReplacement(
+                old="m,1",
+                new="пл,1",
+                expected_count=1,
+                whole_segment=True,
+                in_math=True,
+            ),
+            SubstringReplacement(
+                old="E",
+                new="изб",
+                expected_count=1,
+                whole_segment=True,
+                in_math=True,
+            ),
+        ),
+        edit_id="E-MATH-1",
+        p_idx=0,
+    )
+    assert cnt == 2
+    assert len(p_el.findall(f".//{{{M_NS}}}oMath")) == 1
+    prose_t = p_el.find(f"{{{W_NS}}}r/{{{W_NS}}}t")
+    assert prose_t is not None
+    assert prose_t.text == "E text m,1 "
+    math_texts = [el.text or "" for el in p_el.iter(f"{{{M_NS}}}t")]
+    assert "".join(math_texts) == "Tпл,1Gизб"

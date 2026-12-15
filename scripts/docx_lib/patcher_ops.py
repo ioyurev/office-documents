@@ -19,6 +19,7 @@ from docx_lib.media import (
     MediaReplaceOptions,
     collect_element_rids,
     replace_paragraph_media,
+    resize_paragraph_drawing,
 )
 from docx_lib.models import (
     AnchorMatchError,
@@ -274,10 +275,18 @@ def _op_insert_table_after(item: ResolvedEdit, rt: PatchRuntime, state: PatchSta
 
 def _op_format_only(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) -> None:
     spec, p_idx, p_el = item.spec, item.paragraph_index, item.element
-    if spec.p_format is None:
-        raise ValueError(f"Edit {spec.edit_id}: format_only requires p_format.")
+    if spec.p_format is None and spec.target_width_cm is None:
+        raise ValueError(f"Edit {spec.edit_id}: format_only requires p_format or target_width_cm.")
     _maybe_strip_comments(p_el, spec, rt, state)
-    apply_paragraph_format(p_el, spec.p_format)
+    if spec.p_format is not None:
+        apply_paragraph_format(p_el, spec.p_format)
+    if spec.target_width_cm is not None:
+        resize_paragraph_drawing(
+            p_el,
+            target_width_cm=spec.target_width_cm,
+            edit_id=spec.edit_id,
+            paragraph_index=p_idx,
+        )
     if spec.center_tab_equation:
         format_equation_paragraph_tabs(p_el, edit_id=spec.edit_id, p_idx=p_idx)
     if spec.comment is not None:

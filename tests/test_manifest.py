@@ -171,6 +171,46 @@ def test_parse_manifest_validates_substring_markup_and_whole_segment() -> None:
             }
         )
 
+    math_manifest = docx_patch.parse_manifest_data(
+        {
+            "edits": [
+                {
+                    "id": "E-MATH-SUB",
+                    "op": "replace_substring",
+                    "match": {"equals": ""},
+                    "replacements": [
+                        {"old": "m,1", "new": "пл,1", "whole_segment": True, "in_math": True}
+                    ],
+                },
+                {
+                    "id": "E-RESIZE",
+                    "op": "format_only",
+                    "match": {"equals": "", "has_drawing": True},
+                    "target_width_cm": 15.9,
+                },
+            ]
+        }
+    )
+    e_iter = iter(math_manifest.edits)
+    e_math = next(e_iter)
+    e_resize = next(e_iter)
+    assert next(iter(e_math.replacements)).in_math is True
+    assert e_resize.target_width_cm == 15.9
+
+    with pytest.raises(ValueError, match="cannot combine 'in_math'"):
+        docx_patch.parse_manifest_data(
+            {
+                "edits": [
+                    {
+                        "id": "E-MATH-BAD",
+                        "op": "replace_substring",
+                        "match": {"equals": ""},
+                        "replacements": [{"old": "m", "markup": "пл", "in_math": True}],
+                    }
+                ]
+            }
+        )
+
 
 def test_parse_manifest_validates_table_specs_and_forbidden_table_text() -> None:
     with pytest.raises(ValueError, match="inconsistent column count"):

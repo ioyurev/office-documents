@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from conftest import make_fake_png, make_fake_tiff
-from docx_lib.constants import IMAGE_REL_TYPE, REL_NS, W_NS, WP, R
+from docx_lib.constants import IMAGE_REL_TYPE, PIC, REL_NS, W_NS, WP, A, R
 from docx_lib.image_headers import read_image_dimensions
 from docx_lib.media import (
     MediaDocContext,
@@ -11,6 +11,7 @@ from docx_lib.media import (
     collect_element_rids,
     collect_orphaned_media_paths,
     replace_paragraph_media,
+    resize_paragraph_drawing,
 )
 from docx_lib.models import MediaInput
 from lxml import etree
@@ -112,3 +113,31 @@ def test_replace_media_collects_dropped_rids_and_orphaned_media_respects_headers
     )
     assert orphans == ("word/media/image1.png", "word/media/image2.svg")
     assert R in etree.tostring(doc_root, encoding="unicode") or True
+
+
+def test_resize_paragraph_drawing_scales_proportionally() -> None:
+    doc_xml = (
+        f'<w:document xmlns:w="{W_NS}" '
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+        'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
+        'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
+        "<w:body><w:p><w:r><w:drawing><wp:inline>"
+        '<wp:extent cx="2880000" cy="1440000"/>'
+        "<a:graphic><a:graphicData><pic:pic>"
+        '<pic:spPr><a:xfrm><a:ext cx="2880000" cy="1440000"/></a:xfrm></pic:spPr>'
+        "</pic:pic></a:graphicData></a:graphic>"
+        "</wp:inline></w:drawing></w:r></w:p></w:body></w:document>"
+    ).encode()
+    doc_root = etree.fromstring(doc_xml)
+    p = doc_root.find(f".//{{{W_NS}}}p")
+    assert p is not None
+
+    resize_paragraph_drawing(p, target_width_cm=16.0, edit_id="E-RSZ", paragraph_index=0)
+    wp_ext = p.find(f".//{WP}extent")
+    a_ext = p.find(f".//{PIC}spPr/{A}xfrm/{A}ext")
+    assert wp_ext is not None
+    assert wp_ext.get("cx") == "5760000"
+    assert wp_ext.get("cy") == "2880000"
+    assert a_ext is not None
+    assert a_ext.get("cx") == "5760000"
+    assert a_ext.get("cy") == "2880000"
