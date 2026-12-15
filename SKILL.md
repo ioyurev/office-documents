@@ -13,12 +13,13 @@ metadata:
       patterns:
         - tests/**
     Конфиги и метаданные:
-      description: "Конфигурация сборки, линтинга, прекоммит-хуков, AGENTS.md и .gitignore скилла office-documents"
+      description: "Конфигурация сборки, линтинга, прекоммит-хуков, AGENTS.md, .gitignore и .gitattributes скилла office-documents"
       patterns:
         - pyproject.toml
         - .pre-commit-config.yaml
         - AGENTS.md
         - .gitignore
+        - .gitattributes
 ---
 
 # Office Documents Toolkit
