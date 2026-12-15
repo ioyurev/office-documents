@@ -12,6 +12,7 @@ from lxml import etree
 from docx_lib.constants import COMMENTS_REL_TYPE, CT, REL, XML_SPACE, R, W
 from docx_lib.markup import (
     build_base_rpr,
+    build_span_base_rpr,
     count_stats,
     has_protected_nodes,
     make_run,
@@ -29,7 +30,9 @@ from docx_lib.models import (
 from docx_lib.paragraph_format import set_bool_rpr_flag
 
 if TYPE_CHECKING:
-    from docx_lib.models import SubstringReplacement
+    from collections.abc import Sequence
+
+    from docx_lib.models import RunSegment, SubstringReplacement
 
 
 @dataclass(frozen=True)
@@ -171,6 +174,7 @@ def _split_single_span_with_rpr(
     rel_s: int,
     rel_e: int,
     rep: SubstringReplacement,
+    new_text: str,
 ) -> bool:
     cur = first_sp.element.text or ""
     prefix_txt = cur[:rel_s]
@@ -196,17 +200,104 @@ def _split_single_span_with_rpr(
         mid_run = copy.deepcopy(run_el)
         mid_t = mid_run.find(f"{W}t")
         if mid_t is not None:
-            mid_t.text = rep.new
+            mid_t.text = new_text
             mid_t.set(XML_SPACE, "preserve")
         _mutate_run_rpr(mid_run, rep)
         first_sp.element.text = prefix_txt
         first_sp.element.set(XML_SPACE, "preserve")
         p_parent.insert(run_idx + 1, mid_run)
     else:
-        first_sp.element.text = rep.new
+        first_sp.element.text = new_text
         first_sp.element.set(XML_SPACE, "preserve")
         _mutate_run_rpr(run_el, rep)
     return True
+
+
+def _insert_runs_at(
+    p_parent: etree._Element,
+    insert_idx: int,
+    new_runs: Sequence[etree._Element],
+) -> None:
+    for offset, new_run in enumerate(new_runs):
+        p_parent.insert(insert_idx + offset, new_run)
+
+
+def _apply_markup_to_single_span(
+    first_sp: TextSpan,
+    rel_s: int,
+    rel_e: int,
+    segments: tuple[RunSegment, ...],
+) -> None:
+    run_el = first_sp.element.getparent()
+    p_parent = run_el.getparent() if run_el is not None else None
+    if run_el is None or run_el.tag != f"{W}r" or p_parent is None:
+        raise DocxPatchError("Matched <w:t> element is not inside a paragraph <w:r>.")
+    span_rpr = build_span_base_rpr(run_el)
+    new_runs = [make_run(seg, span_rpr) for seg in segments]
+    cur = first_sp.element.text or ""
+    prefix_txt = cur[:rel_s]
+    suffix_txt = cur[rel_e:]
+    run_idx = list(p_parent).index(run_el)
+
+    if prefix_txt:
+        first_sp.element.text = prefix_txt
+        first_sp.element.set(XML_SPACE, "preserve")
+        _insert_runs_at(p_parent, run_idx + 1, new_runs)
+        if suffix_txt:
+            after_run = copy.deepcopy(run_el)
+            after_t = after_run.find(f"{W}t")
+            if after_t is not None:
+                after_t.text = suffix_txt
+                after_t.set(XML_SPACE, "preserve")
+            p_parent.insert(run_idx + 1 + len(new_runs), after_run)
+        return
+
+    if suffix_txt or len(run_el.findall(f"{W}t")) > 1:
+        first_sp.element.text = suffix_txt
+        first_sp.element.set(XML_SPACE, "preserve")
+        _insert_runs_at(p_parent, run_idx, new_runs)
+        return
+
+    _insert_runs_at(p_parent, run_idx, new_runs)
+    p_parent.remove(run_el)
+
+
+def _apply_markup_to_spans(
+    overlapping: list[TextSpan],
+    m_start: int,
+    m_end: int,
+    markup_str: str,
+) -> None:
+    segments = parse_markup(markup_str)
+    first_sp = next(iter(overlapping))
+    last_sp = next(reversed(overlapping))
+    if first_sp is last_sp:
+        _apply_markup_to_single_span(
+            first_sp,
+            m_start - first_sp.start,
+            m_end - first_sp.start,
+            segments,
+        )
+        return
+
+    first_run = first_sp.element.getparent()
+    p_parent = first_run.getparent() if first_run is not None else None
+    if first_run is None or first_run.tag != f"{W}r" or p_parent is None:
+        raise DocxPatchError("Matched <w:t> element is not inside a paragraph <w:r>.")
+    span_rpr = build_span_base_rpr(first_run)
+    new_runs = [make_run(seg, span_rpr) for seg in segments]
+
+    first_cur = first_sp.element.text or ""
+    first_sp.element.text = first_cur[: m_start - first_sp.start]
+    first_sp.element.set(XML_SPACE, "preserve")
+    last_cur = last_sp.element.text or ""
+    last_sp.element.text = last_cur[m_end - last_sp.start :]
+    last_sp.element.set(XML_SPACE, "preserve")
+    for mid in overlapping:
+        if mid is not first_sp and mid is not last_sp:
+            mid.element.text = ""
+    run_idx = list(p_parent).index(first_run)
+    _insert_runs_at(p_parent, run_idx + 1, new_runs)
 
 
 def _apply_match_to_spans(
@@ -215,16 +306,21 @@ def _apply_match_to_spans(
     m_end: int,
     rep: SubstringReplacement,
 ) -> None:
+    if rep.markup is not None:
+        _apply_markup_to_spans(overlapping, m_start, m_end, rep.markup)
+        return
+
+    new_text = rep.new if rep.new is not None else ""
     has_rpr_mod = rep.clear_vert_align or rep.set_bold is not None or rep.set_italic is not None
     first_sp = next(iter(overlapping))
     last_sp = next(reversed(overlapping))
     if first_sp is last_sp:
         rel_s = m_start - first_sp.start
         rel_e = m_end - first_sp.start
-        if has_rpr_mod and _split_single_span_with_rpr(first_sp, rel_s, rel_e, rep):
+        if has_rpr_mod and _split_single_span_with_rpr(first_sp, rel_s, rel_e, rep, new_text):
             return
         cur = first_sp.element.text or ""
-        first_sp.element.text = cur[:rel_s] + rep.new + cur[rel_e:]
+        first_sp.element.text = cur[:rel_s] + new_text + cur[rel_e:]
         first_sp.element.set(XML_SPACE, "preserve")
         run_el = first_sp.element.getparent()
         if has_rpr_mod and run_el is not None and run_el.tag == f"{W}r":
@@ -232,7 +328,7 @@ def _apply_match_to_spans(
         return
 
     first_cur = first_sp.element.text or ""
-    first_sp.element.text = first_cur[: m_start - first_sp.start] + rep.new
+    first_sp.element.text = first_cur[: m_start - first_sp.start] + new_text
     first_sp.element.set(XML_SPACE, "preserve")
     last_cur = last_sp.element.text or ""
     last_sp.element.text = last_cur[m_end - last_sp.start :]
@@ -260,7 +356,13 @@ def _replace_in_segment(
         parts.append(txt)
         cursor += len(txt)
 
-    matches = list(re.finditer(re.escape(rep.old), "".join(parts)))
+    joined = "".join(parts)
+    if rep.whole_segment:
+        full_m = re.fullmatch(re.escape(rep.old), joined)
+        matches = [full_m] if full_m is not None else []
+    else:
+        matches = list(re.finditer(re.escape(rep.old), joined))
+
     for m in reversed(matches):
         m_start = m.start()
         m_end = m.end()

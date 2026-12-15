@@ -183,6 +183,9 @@ def parse_markup(markup: str) -> tuple[RunSegment, ...]:
     return tuple(state.segments)
 
 
+_INLINE_STYLE_RPR_TAGS = ("vertAlign", "highlight", "b", "bCs", "i", "iCs")
+
+
 def build_base_rpr(p: etree._Element) -> etree._Element:
     """Clone base run properties from the first non-script run, stripping overrides."""
     chosen: etree._Element | None = None
@@ -208,6 +211,16 @@ def build_base_rpr(p: etree._Element) -> etree._Element:
         "caps",
         "smallCaps",
     ):
+        for el in list(out.findall(f"{W}{tag}")):
+            out.remove(el)
+    return out
+
+
+def build_span_base_rpr(run_el: etree._Element | None) -> etree._Element:
+    """Clone <w:rPr> from a run, preserving font/size while stripping inline tags."""
+    rpr = run_el.find(f"{W}rPr") if run_el is not None else None
+    out = copy.deepcopy(rpr) if rpr is not None else etree.Element(f"{W}rPr")
+    for tag in _INLINE_STYLE_RPR_TAGS:
         for el in list(out.findall(f"{W}{tag}")):
             out.remove(el)
     return out

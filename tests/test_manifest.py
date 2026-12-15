@@ -91,6 +91,86 @@ def test_parse_manifest_rejects_self_contradictory_forbidden_substrings() -> Non
             }
         )
 
+    with pytest.raises(ValueError, match="Self-contradictory manifest"):
+        docx_patch.parse_manifest_data(
+            {
+                "edits": [
+                    {
+                        "id": "E-4",
+                        "op": "replace_substring",
+                        "match": {"equals": "anchor"},
+                        "replacements": [{"old": "bad", "markup": "<b>bad</b>_{1}"}],
+                    }
+                ],
+                "assertions": {
+                    "forbidden_substrings": ["bad1"],
+                },
+            }
+        )
+
+
+def test_parse_manifest_validates_substring_markup_and_whole_segment() -> None:
+    parsed = docx_patch.parse_manifest_data(
+        {
+            "edits": [
+                {
+                    "id": "E-SUB-MK",
+                    "op": "replace_substring",
+                    "match": {"equals": "anchor"},
+                    "replacements": [
+                        {"old": "2.5σ_sys", "markup": "2.5σ_{sys}", "whole_segment": True}
+                    ],
+                }
+            ]
+        }
+    )
+    rep = next(iter(next(iter(parsed.edits)).replacements))
+    assert rep.markup == "2.5σ_{sys}"
+    assert rep.new is None
+    assert rep.whole_segment is True
+
+    with pytest.raises(ValueError, match="exactly one of 'new' or 'markup'"):
+        docx_patch.parse_manifest_data(
+            {
+                "edits": [
+                    {
+                        "id": "E-BOTH",
+                        "op": "replace_substring",
+                        "match": {"equals": "anchor"},
+                        "replacements": [{"old": "a", "new": "b", "markup": "c"}],
+                    }
+                ]
+            }
+        )
+
+    with pytest.raises(ValueError, match="cannot combine 'markup'"):
+        docx_patch.parse_manifest_data(
+            {
+                "edits": [
+                    {
+                        "id": "E-MIX",
+                        "op": "replace_substring",
+                        "match": {"equals": "anchor"},
+                        "replacements": [{"old": "a", "markup": "b", "set_bold": True}],
+                    }
+                ]
+            }
+        )
+
+    with pytest.raises(ValueError, match="Unclosed markup"):
+        docx_patch.parse_manifest_data(
+            {
+                "edits": [
+                    {
+                        "id": "E-UNCLOSED",
+                        "op": "replace_substring",
+                        "match": {"equals": "anchor"},
+                        "replacements": [{"old": "a", "markup": "σ_{sys"}],
+                    }
+                ]
+            }
+        )
+
 
 def test_parse_manifest_validates_table_specs_and_forbidden_table_text() -> None:
     with pytest.raises(ValueError, match="inconsistent column count"):

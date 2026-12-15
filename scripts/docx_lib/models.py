@@ -117,11 +117,13 @@ class SubstringReplacement:
     """Single cross-run substring replacement within a paragraph."""
 
     old: str
-    new: str
+    new: str | None = None
+    markup: str | None = None
     expected_count: int | None = None
     clear_vert_align: bool = False
     set_bold: bool | None = None
     set_italic: bool | None = None
+    whole_segment: bool = False
 
 
 @dataclass(frozen=True)

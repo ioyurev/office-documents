@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from docx_lib.manifest_fields import (
@@ -58,6 +59,62 @@ def _parse_match_rule(m_raw: object, *, edit_id: str) -> MatchRule:
     return rule
 
 
+@dataclass(frozen=True)
+class _RepPayload:
+    new: str | None
+    markup: str | None
+
+
+def _parse_rep_payload(
+    r_item: dict[str, object],
+    *,
+    edit_id: str,
+    r_idx: int,
+) -> _RepPayload:
+    new_val = r_item.get("new")
+    markup_val = r_item.get("markup")
+    if (new_val is None) == (markup_val is None):
+        raise ValueError(
+            f"Edit {edit_id}: replacement #{r_idx} requires exactly one of 'new' or 'markup'."
+        )
+    if new_val is not None and not isinstance(new_val, str):
+        raise TypeError(f"Edit {edit_id}: replacement #{r_idx} requires string 'new'.")
+    if markup_val is not None:
+        if not isinstance(markup_val, str):
+            raise TypeError(f"Edit {edit_id}: replacement #{r_idx} requires string 'markup'.")
+        parse_markup(markup_val)
+    return _RepPayload(
+        new=new_val if isinstance(new_val, str) else None,
+        markup=markup_val if isinstance(markup_val, str) else None,
+    )
+
+
+def _parse_rep_opt_bool(
+    r_item: dict[str, object],
+    key: str,
+    *,
+    edit_id: str,
+    r_idx: int,
+) -> bool | None:
+    raw = r_item.get(key)
+    if raw is not None and not isinstance(raw, bool):
+        raise TypeError(f"Edit {edit_id}: replacement #{r_idx} {key!r} must be boolean.")
+    return raw
+
+
+def _parse_rep_flag(
+    r_item: dict[str, object],
+    key: str,
+    *,
+    edit_id: str,
+    r_idx: int,
+) -> bool:
+    raw = r_item.get(key, False)
+    if not isinstance(raw, bool):
+        raise TypeError(f"Edit {edit_id}: replacement #{r_idx} {key!r} must be boolean.")
+    return raw
+
+
 def _parse_single_replacement(
     r_item: object,
     *,
@@ -67,29 +124,32 @@ def _parse_single_replacement(
     if not isinstance(r_item, dict):
         raise TypeError(f"Edit {edit_id}: replacement #{r_idx} must be a JSON object.")
     old_val = r_item.get("old")
-    new_val = r_item.get("new")
     if not isinstance(old_val, str) or not old_val:
         raise ValueError(f"Edit {edit_id}: replacement #{r_idx} requires non-empty string 'old'.")
-    if not isinstance(new_val, str):
-        raise TypeError(f"Edit {edit_id}: replacement #{r_idx} requires string 'new'.")
+    payload = _parse_rep_payload(r_item, edit_id=edit_id, r_idx=r_idx)
     exp_cnt = r_item.get("expected_count")
     if exp_cnt is not None and (
         not isinstance(exp_cnt, int) or isinstance(exp_cnt, bool) or exp_cnt <= 0
     ):
         raise ValueError(f"Edit {edit_id}: 'expected_count' must be a positive integer.")
-    sb_raw = r_item.get("set_bold")
-    if sb_raw is not None and not isinstance(sb_raw, bool):
-        raise TypeError(f"Edit {edit_id}: replacement #{r_idx} 'set_bold' must be boolean.")
-    si_raw = r_item.get("set_italic")
-    if si_raw is not None and not isinstance(si_raw, bool):
-        raise TypeError(f"Edit {edit_id}: replacement #{r_idx} 'set_italic' must be boolean.")
+    sb_raw = _parse_rep_opt_bool(r_item, "set_bold", edit_id=edit_id, r_idx=r_idx)
+    si_raw = _parse_rep_opt_bool(r_item, "set_italic", edit_id=edit_id, r_idx=r_idx)
+    cva_val = _parse_rep_flag(r_item, "clear_vert_align", edit_id=edit_id, r_idx=r_idx)
+    ws_val = _parse_rep_flag(r_item, "whole_segment", edit_id=edit_id, r_idx=r_idx)
+    if payload.markup is not None and (cva_val or sb_raw is not None or si_raw is not None):
+        raise ValueError(
+            f"Edit {edit_id}: replacement #{r_idx} cannot combine 'markup' with "
+            "'clear_vert_align', 'set_bold', or 'set_italic'."
+        )
     return SubstringReplacement(
         old=old_val,
-        new=new_val,
+        new=payload.new,
+        markup=payload.markup,
         expected_count=exp_cnt,
-        clear_vert_align=bool(r_item.get("clear_vert_align", False)),
+        clear_vert_align=cva_val,
         set_bold=sb_raw,
         set_italic=si_raw,
+        whole_segment=ws_val,
     )
 
 
@@ -227,7 +287,11 @@ def _iter_edit_plain_texts(edit: EditSpec) -> list[str]:
     texts: list[str] = []
     if edit.markup is not None:
         texts.append("".join(seg.text for seg in parse_markup(edit.markup)))
-    texts.extend(rep.new for rep in edit.replacements)
+    for rep in edit.replacements:
+        if rep.markup is not None:
+            texts.append("".join(seg.text for seg in parse_markup(rep.markup)))
+        elif rep.new is not None:
+            texts.append(rep.new)
     if edit.table is not None:
         texts.extend(
             "".join(seg.text for seg in parse_markup(cell.markup))

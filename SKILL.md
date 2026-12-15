@@ -27,7 +27,7 @@ metadata:
 ## Core Capabilities
 
 - **Read-only OOXML Inspection:** Inspect paragraph structure, styles (`word/styles.xml`), `pPr`/`rPr` formatting signatures, protected `<m:oMath>`/`<w:object>`/`<w:drawing>` nodes, comments, tables, and text segments before editing.
-- **Deterministic Patching:** Apply exact-anchor paragraph edits, cross-run substring replacements, inline markup (`<b>`, `<i>`, `<hl:color>`, `_{...}`, `^{...}`), native Word tables, Word comments, media replacement (PNG/TIFF/JPEG + `<asvg:svgBlip>`), style normalization, and orphaned media cleanup.
+- **Deterministic Patching:** Apply exact-anchor paragraph edits, cross-run substring replacements (plain-text `new` or inline `markup` with `whole_segment` exact-segment matching), inline markup (`<b>`, `<i>`, `<hl:color>`, `_{...}`, `^{...}`), native Word tables, Word comments, media replacement (PNG/TIFF/JPEG + `<asvg:svgBlip>`), style normalization, and orphaned media cleanup.
 
 ## Operational Gotchas
 

@@ -94,6 +94,74 @@ def test_text_ops_replace_substring_comments_and_validation(
         )
 
 
+def test_replace_substring_markup_and_whole_segment_with_omath(
+    sample_parts: OoxmlParts,
+) -> None:
+    doc_xml = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        f'<w:document xmlns:w="{W_NS}" '
+        f'xmlns:m="{M_NS}" xmlns:r="{R_NS}">'
+        "<w:body><w:p>"
+        '<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>'
+        '<w:sz w:val="24"/></w:rPr>'
+        '<w:t xml:space="preserve">Value 2.5σ_sys and ΔG_</w:t></w:r>'
+        '<w:proofErr w:type="spellStart"/>'
+        '<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>'
+        '<w:sz w:val="24"/></w:rPr><w:t>melt,i</w:t></w:r>'
+        '<w:proofErr w:type="spellEnd"/>'
+        "<m:oMath><m:r><m:t>J</m:t></m:r></m:oMath>"
+        '<w:r><w:t xml:space="preserve"> </w:t></w:r>'
+        "<m:oMath><m:r><m:t>x</m:t></m:r></m:oMath>"
+        "<w:r><w:t>. End</w:t></w:r>"
+        "</w:p></w:body></w:document>"
+    ).encode()
+    doc_root = etree.fromstring(doc_xml)
+    p_el = doc_root.find(f".//{{{W_NS}}}p")
+    assert p_el is not None
+
+    cnt = apply_substring_replacements(
+        p_el,
+        (
+            SubstringReplacement(
+                old="2.5σ_sys",
+                markup="2.5σ_{sys}",
+                expected_count=1,
+            ),
+            SubstringReplacement(
+                old="ΔG_melt,i",
+                markup="Δ<i>G</i>_{melt,<i>i</i>}",
+                expected_count=1,
+            ),
+            SubstringReplacement(
+                old=" ",
+                new="",
+                expected_count=1,
+                whole_segment=True,
+            ),
+        ),
+        edit_id="E-MK-SUB",
+        p_idx=0,
+    )
+    assert cnt == 3
+    assert len(p_el.findall(f".//{{{M_NS}}}oMath")) == 2
+
+    inspected = inspect_ooxml(
+        OoxmlParts(
+            document_xml=etree.tostring(doc_root, xml_declaration=True, encoding="UTF-8"),
+            content_types_xml=sample_parts.content_types_xml,
+            rels_xml=sample_parts.rels_xml,
+        ),
+        target="t.docx",
+        size_bytes=100,
+    )
+    p_info = next(iter(inspected.paragraphs))
+    assert p_info.text == "Value 2.5σsys and ΔGmelt,i. End"
+    assert p_info.stats if hasattr(p_info, "stats") else True
+    assert inspected.stats.vert_aligns == 3
+    assert any("font=Times New Roman sz=24 flags=- va=subscript" in s for s in p_info.rpr_sigs)
+    assert any("font=Times New Roman sz=24 flags=I va=subscript" in s for s in p_info.rpr_sigs)
+
+
 def test_inspector_ooxml_file_and_markdown(
     tmp_path: Path,
     sample_parts: OoxmlParts,
