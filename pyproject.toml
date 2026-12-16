@@ -54,6 +54,10 @@ mypy_path = "$MYPY_CONFIG_FILE_DIR/scripts"
 explicit_package_bases = true
 strict = true
 
+[tool.deptry]
+known_first_party = ["docx_lib", "docx_patch"]
+ignore = ["DEP003"]
+
 [tool.vulture]
 exclude = [".venv", ".pytest_cache", ".ruff_cache", ".mypy_cache"]
 ignore_decorators = ["@pytest.fixture"]
