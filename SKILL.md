@@ -41,6 +41,7 @@ metadata:
 3. In paragraphs mixing `<m:oMath>` and plain text formulas with `vertAlign`, restrict `replace_substring` spans to plain-text segments between formulas.
 4. `replace_substring` matches raw `<w:t>` XML text without normalizing `\u00a0` (NBSP), `\u202f`, `\u200b`, or repeated spaces; `--inspect` emits `segments(...)` via `repr()` whenever raw paragraph text differs from normalized text so exact characters (e.g., `\xa0`) can be copied into `old`.
 5. Enforce Word pagination cohesion on every edited or normalized `.docx`: set `keep_next: true` on all section/subsection headings, on table titles placed above tables, on figure/drawing paragraphs placed above captions, and on the first caption paragraph of paired bilingual captions (so headings and captions never orphan across page breaks); apply `keep_tables_together` / `cantSplit` on tables where appropriate.
+6. Valid `match` rule keys in JSON manifests are `equals` (not `exact`), `startswith`, `contains` (string or list of strings), optional `occurrence` (1-based positive int), and optional `has_drawing` (bool); at least one of `equals`, `startswith`, or `contains` is required.
 
 ## Available Scripts
 
