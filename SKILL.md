@@ -4,15 +4,18 @@ description: Deterministic inspection and editing of office documents (.docx OOX
 compatibility: Requires Python 3.11+ and uv. Uses lxml for deterministic OOXML processing.
 metadata:
   context-categories: |
-    Код:
+    code:
+      title: "Код"
       description: "Пакет детерминированного OOXML-патчера и инспектора офисных документов (scripts/)"
       patterns:
         - scripts/**
-    Тесты:
+    tests:
+      title: "Тесты"
       description: "Автотесты офисного патчера и очистки медиа (tests/)"
       patterns:
         - tests/**
-    Конфиги и метаданные:
+    configs:
+      title: "Конфиги и метаданные"
       description: "Конфигурация сборки, линтинга, прекоммит-хуков, AGENTS.md, .gitignore и .gitattributes скилла office-documents"
       patterns:
         - pyproject.toml
@@ -20,7 +23,8 @@ metadata:
         - AGENTS.md
         - .gitignore
         - .gitattributes
-    Бэклог:
+    backlog:
+      title: "Бэклог"
       description: "Задачи развития скилла office-documents (многоформатное расширение и дополнительные возможности .docx)"
       patterns:
         - docs/backlog/**
