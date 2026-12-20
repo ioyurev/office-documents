@@ -23,12 +23,6 @@ metadata:
         - AGENTS.md
         - .gitignore
         - .gitattributes
-    backlog:
-      title: "Бэклог"
-      description: "Задачи развития скилла office-documents (многоформатное расширение и дополнительные возможности .docx)"
-      patterns:
-        - docs/backlog/**
-      default: false
 ---
 
 # Office Documents Toolkit
