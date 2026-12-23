@@ -10,6 +10,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ooxml_common.archive import (
+    OoxmlArchiveError,
+    ZipEntry,
+    find_office_lock,
+    read_zip_entries,
+    verify_zip_integrity,
+    write_zip_entries,
+)
+
 from docx_lib.models import (
     DocxLockError,
     InvariantViolationError,
@@ -22,13 +31,9 @@ from docx_lib.models import (
 from docx_lib.patcher import patch_ooxml_parts
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from docx_lib.models import OoxmlPatchOutcome
-
-
-@dataclass(frozen=True)
-class _ZipEntry:
-    info: zipfile.ZipInfo
-    data: bytes
 
 
 @dataclass(frozen=True)
@@ -91,31 +96,32 @@ def _load_media_inputs(
 
 def _write_and_verify_candidate(
     cand_out: Path,
-    entries: dict[str, _ZipEntry],
+    entries: Mapping[str, ZipEntry],
     updated_bytes: dict[str, bytes],
     outcome: OoxmlPatchOutcome,
     expected_media: list[str],
 ) -> None:
-    dropped_media = set(outcome.removed_media_paths)
-    with zipfile.ZipFile(cand_out, "w", compression=zipfile.ZIP_DEFLATED) as zout:
-        for fname, entry in entries.items():
-            if fname in dropped_media:
-                continue
-            data = updated_bytes.get(fname, entry.data)
-            new_info = zipfile.ZipInfo(filename=fname, date_time=entry.info.date_time)
-            new_info.compress_type = entry.info.compress_type
-            new_info.external_attr = entry.info.external_attr
-            zout.writestr(new_info, data)
-        if outcome.parts.comments_xml is not None and "word/comments.xml" not in entries:
-            zout.writestr("word/comments.xml", outcome.parts.comments_xml)
-        for mw in outcome.media_writes:
-            if mw.archive_path not in entries:
-                zout.writestr(mw.archive_path, mw.data)
+    dropped_media = frozenset(outcome.removed_media_paths)
+    added_entries: dict[str, bytes] = {}
+    if outcome.parts.comments_xml is not None and "word/comments.xml" not in entries:
+        added_entries["word/comments.xml"] = outcome.parts.comments_xml
+    for mw in outcome.media_writes:
+        if mw.archive_path not in entries:
+            added_entries[mw.archive_path] = mw.data
+
+    write_zip_entries(
+        cand_out,
+        entries,
+        overrides=updated_bytes,
+        added=added_entries,
+        dropped=dropped_media,
+    )
+    try:
+        verify_zip_integrity(cand_out)
+    except OoxmlArchiveError as exc:
+        raise InvariantViolationError(str(exc)) from exc
 
     with zipfile.ZipFile(cand_out, "r") as zchk:
-        bad = zchk.testzip()
-        if bad is not None:
-            raise InvariantViolationError(f"Corrupted ZIP entry in candidate archive: {bad}")
         chk_media = sorted(k for k in zchk.namelist() if k.startswith("word/media/"))
         if chk_media != expected_media:
             raise InvariantViolationError(
@@ -134,21 +140,14 @@ def apply_patch(
     opts = options if options is not None else ApplyOptions()
     if not target_docx.is_file():
         raise FileNotFoundError(f"Target .docx not found: {target_docx}")
-    lock_short = target_docx.parent / f"~${target_docx.name[2:]}"
-    lock_full = target_docx.parent / f"~${target_docx.name}"
-    if lock_short.exists() or lock_full.exists():
+    if find_office_lock(target_docx) is not None:
         raise DocxLockError(
             f"Word lock file (~$...) detected next to {target_docx.name}. "
             "Close the document in Microsoft Word before patching."
         )
 
     media_inputs = _load_media_inputs(manifest, manifest_dir=opts.manifest_dir)
-
-    with zipfile.ZipFile(target_docx, "r") as zf:
-        entries = {
-            info.filename: _ZipEntry(info=info, data=zf.read(info.filename))
-            for info in zf.infolist()
-        }
+    entries = read_zip_entries(target_docx)
 
     before_media = sorted(k for k in entries if k.startswith("word/media/"))
     comm_entry = entries.get("word/comments.xml")

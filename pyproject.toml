@@ -55,7 +55,7 @@ explicit_package_bases = true
 strict = true
 
 [tool.deptry]
-known_first_party = ["docx_lib", "docx_patch"]
+known_first_party = ["docx_lib", "docx_patch", "ooxml_common"]
 ignore = ["DEP003"]
 
 [tool.vulture]
