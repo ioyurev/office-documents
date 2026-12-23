@@ -1,9 +1,9 @@
 # Инструментарий офисных документов (`office-documents`)
 
-1. **Назначение и стек:** детерминированная инспекция и редактирование офисных документов на уровне XML/архивов (`Python >= 3.11`, `lxml`, менеджер `uv`).
+1. **Назначение и стек:** детерминированная инспекция и lossless-редактирование офисных документов `.docx`, `.xlsx`, `.pptx` на уровне XML/архивов (`Python >= 3.11`, `lxml`, менеджер `uv`, опционально LibreOffice `soffice.com` для пересчёта `.xlsx`).
 2. **Команды запуска и проверок:** прогон тестов `uv run --directory .agents/skills/office-documents pytest -q`; полный статический контроль `uv run --directory .agents/skills/office-documents ruff check scripts tests` и `uv run --directory .agents/skills/office-documents/scripts mypy .` (плюс `.pre-commit-config.yaml` при коммите в скилле).
-3. **Архитектурные границы:** разбор манифестов, маркапа, таблиц, стилей, медиа и инспекция XML изолированы в чистом пакете `scripts/docx_lib/` (`Functional Core`), а файловый I/O и атомарная перепаковка ZIP-архивов сосредоточены на границе `archive.py` / `docx_patch.py`.
-4. **Ограничения и ловушки OOXML:** всегда проверять отсутствие lock-файла Word (`~$...`); не разрушать узлы `<m:oMath>`, `<w:object>` и `<w:drawing>`; множественные `insert_after` на один якорь применяются в порядке LIFO; перед `replace_substring` сверять сегменты текста через `--inspect`.
+3. **Архитектурные границы:** общие ZIP/lock/XML-примитивы вынесены в `scripts/ooxml_common/`, форматная логика (`Functional Core`) изолирована в `scripts/{docx_lib,xlsx_lib,pptx_lib}/`, а файловый I/O, атомарная перепаковка и CLI сосредоточены на границе `archive.py` и `scripts/{docx_patch,xlsx_patch,pptx_patch}.py`.
+4. **Ограничения и ловушки OOXML:** проверять отсутствие lock-файла Office (`~$...`); в `.docx` не разрушать `<m:oMath>`, `<w:object>` и `<w:drawing>`, `insert_after` на один якорь идут в порядке LIFO; в `.xlsx` не сохранять шаблоны через `openpyxl` (удаляет `x14:dataValidations` и `printerSettings*.bin`), а при пересчёте через LibreOffice сбрасывать кэш `<v>`/`t` на копии, запускать на Windows `soffice.com` (не `soffice.exe`) с `CREATE_NO_WINDOW` и возвращать в архив только `<v>`/`t`.
 
 <!-- TODO: расширение возможностей редактирования .docx (office-documents). Назначение:
 опциональная поддержка Track Changes (<w:ins>, <w:del> с w:author и w:date) с
@@ -19,17 +19,13 @@ scripts/docx_lib/, покрыто тестами, пройдены pre-commit и
 материалы: SKILL.md, AGENTS.md, scripts/docx_lib/models.py, patcher_ops.py,
 text_ops.py. -->
 
-<!-- TODO: расширение office-documents на табличные, презентационные и ODF-форматы
-(.xlsx, .pptx, .odt, .ods, .odp). Требуемый результат: общая абстракция
-архивно-XML операций (ZIP-контейнер, инспекция, очистка осиротевших медиа, атомарная
-перепаковка) и разделение форматно-специфичных пакетов в scripts/; инспекция и
-детерминированный патчинг .xlsx (листы, ячейки, формулы, стили) и .pptx (слайды,
-текстовые блоки, таблицы, медиа, заметки); поддержка OpenDocument (.odt, .ods, .odp
-поверх content.xml, styles.xml, META-INF/manifest.xml) с очисткой неиспользуемых
-Pictures/*; обновление SKILL.md, AGENTS.md и тестов под строгим профилем pre-commit
-(ruff ALL, mypy strict, vulture). Границы: без визуального рендеринга через
+<!-- TODO: расширение office-documents на ODF-форматы (.odt, .ods, .odp). Требуемый
+результат: поддержка OpenDocument (инспекция и детерминированный патчинг поверх
+content.xml, styles.xml, META-INF/manifest.xml) с очисткой неиспользуемых
+Pictures/* и интеграцией в общие архивно-XML примитивы `scripts/ooxml_common/`;
+обновление SKILL.md, AGENTS.md, references/ и тестов под строгим профилем pre-commit
+(ruff ALL, mypy strict, vulture, deptry). Границы: без визуального рендеринга через
 LibreOffice/pdftoppm без отдельного согласования; предметная редактура остаётся в
-scientific-writing. Приоритет: средний, после стабилизации .docx-ядра. Критерий
-завершения: поддержка реализована в пакете, покрыта тестами, пройдены pre-commit и
-валидация скилла; связанные материалы: SKILL.md, AGENTS.md, pyproject.toml,
-scripts/docx_patch.py. -->
+scientific-writing. Приоритет: средний. Критерий завершения: поддержка ODF
+реализована в пакете, покрыта тестами, пройдены pre-commit и валидация скилла;
+связанные материалы: SKILL.md, AGENTS.md, pyproject.toml, scripts/ooxml_common/. -->
