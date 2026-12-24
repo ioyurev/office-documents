@@ -5,6 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from docx_lib.comments import (
+    CommentSpec,
+    attach_comment,
+    attach_table_comment,
+    remove_paragraph_comments,
+)
 from docx_lib.constants import M, W
 from docx_lib.markup import (
     has_drawing_nodes,
@@ -35,12 +41,8 @@ from docx_lib.paragraph_format import (
 )
 from docx_lib.tables import insert_table_after, replace_paragraph_with_table
 from docx_lib.text_ops import (
-    CommentSpec,
     apply_substring_replacements,
-    attach_comment,
-    attach_table_comment,
     insert_paragraph_after,
-    remove_paragraph_comments,
     replace_paragraph,
 )
 

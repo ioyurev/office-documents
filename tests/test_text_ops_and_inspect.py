@@ -6,6 +6,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 from conftest import FIXED_TS, write_sample_docx
+from docx_lib.comments import (
+    CommentSpec,
+    attach_comment,
+    remove_paragraph_comments,
+)
 from docx_lib.constants import M_NS, R_NS, W_NS
 from docx_lib.inspector import inspect_docx_file, inspect_ooxml, render_inspect_markdown
 from docx_lib.models import (
@@ -15,14 +20,13 @@ from docx_lib.models import (
     SubstringReplacement,
 )
 from docx_lib.text_ops import (
-    CommentSpec,
+    apply_substring_replacements,
+    insert_paragraph_after,
+    replace_paragraph,
+)
+from docx_lib.validation import (
     ValidationExpected,
     ValidationXmlParts,
-    apply_substring_replacements,
-    attach_comment,
-    insert_paragraph_after,
-    remove_paragraph_comments,
-    replace_paragraph,
     validate_ooxml_outcome,
 )
 from lxml import etree

@@ -15,7 +15,7 @@ from docx_lib.models import OoxmlParts, OoxmlPatchOutcome
 from docx_lib.patcher_ops import PatchRuntime, PatchState, apply_resolved_edit, resolve_edits
 from docx_lib.styles import apply_style_normalization, remove_empty_body_paragraphs
 from docx_lib.tables import detect_printable_width_dxa
-from docx_lib.text_ops import ValidationExpected, ValidationXmlParts, validate_ooxml_outcome
+from docx_lib.validation import ValidationExpected, ValidationXmlParts, validate_ooxml_outcome
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

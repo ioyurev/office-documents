@@ -1,4 +1,4 @@
-"""Paragraph-level text replacement, comment attachment, and OOXML validation."""
+"""Paragraph-level text replacement and cross-run substring editing."""
 
 from __future__ import annotations
 
@@ -9,22 +9,17 @@ from typing import TYPE_CHECKING
 
 from lxml import etree
 
-from docx_lib.constants import COMMENTS_REL_TYPE, CT, REL, XML_SPACE, M, R, W
+from docx_lib.constants import XML_SPACE, M, R, W
 from docx_lib.markup import (
     build_base_rpr,
     build_span_base_rpr,
-    count_stats,
     has_protected_nodes,
     make_run,
-    paragraph_text,
     parse_markup,
 )
 from docx_lib.models import (
     AnchorMatchError,
-    AssertionsSpec,
     DocxPatchError,
-    DocxStats,
-    InvariantViolationError,
     ProtectedNodeError,
 )
 from docx_lib.paragraph_format import set_bool_rpr_flag
@@ -42,45 +37,6 @@ class TextSpan:
     element: etree._Element
     start: int
     end: int
-
-
-@dataclass(frozen=True)
-class CommentSpec:
-    """Metadata and payload for attaching one native Word comment."""
-
-    comment_id: int
-    text: str
-    author: str
-    initials: str
-    timestamp_iso: str
-
-
-@dataclass(frozen=True)
-class ValidationXmlParts:
-    """Serialized/parsed XML roots validated after applying a PatchManifest."""
-
-    doc_root: etree._Element
-    ct_root: etree._Element
-    rels_root: etree._Element
-    comm_root: etree._Element | None
-
-
-@dataclass(frozen=True)
-class ValidationExpected:
-    """Expected structural deltas and substring assertions for post-patch validation."""
-
-    before_stats: DocxStats
-    inserted: int
-    deleted: int
-    comments_before: int
-    comments_added: int
-    comments_removed: int
-    assertions: AssertionsSpec
-    tables_inserted: int = 0
-    drawings_added: int = 0
-    drawings_removed: int = 0
-    omath_removed: int = 0
-    ole_objects_removed: int = 0
 
 
 def _preserve_paragraph_markers(p: etree._Element) -> list[etree._Element]:
@@ -439,164 +395,3 @@ def insert_paragraph_after(anchor_p: etree._Element, markup: str) -> etree._Elem
     insert_idx = list(parent).index(anchor_p) + 1
     parent.insert(insert_idx, new_p)
     return new_p
-
-
-def remove_paragraph_comments(
-    p: etree._Element,
-    comments_root: etree._Element,
-) -> int:
-    """Remove all comment anchors on p and their matching nodes from comments.xml."""
-    comment_ids: set[str] = set()
-    for child in list(p):
-        if child.tag in (f"{W}commentRangeStart", f"{W}commentRangeEnd"):
-            cid = child.get(f"{W}id")
-            if cid is not None:
-                comment_ids.add(cid)
-            p.remove(child)
-        elif child.tag == f"{W}r":
-            cref = child.find(f"{W}commentReference")
-            if cref is not None:
-                cid = cref.get(f"{W}id")
-                if cid is not None:
-                    comment_ids.add(cid)
-                p.remove(child)
-
-    removed = 0
-    for c_el in list(comments_root.findall(f"{W}comment")):
-        if c_el.get(f"{W}id") in comment_ids:
-            comments_root.remove(c_el)
-            removed += 1
-    return removed
-
-
-def attach_comment(
-    p: etree._Element,
-    comments_root: etree._Element,
-    spec: CommentSpec,
-) -> None:
-    """Attach a native Word comment range and definition to paragraph p."""
-    ppr = p.find(f"{W}pPr")
-    insert_idx = list(p).index(ppr) + 1 if ppr is not None else 0
-    c_start = etree.Element(f"{W}commentRangeStart")
-    c_start.set(f"{W}id", str(spec.comment_id))
-    p.insert(insert_idx, c_start)
-
-    c_end = etree.SubElement(p, f"{W}commentRangeEnd")
-    c_end.set(f"{W}id", str(spec.comment_id))
-
-    ref_run = etree.SubElement(p, f"{W}r")
-    ref_rpr = etree.SubElement(ref_run, f"{W}rPr")
-    ref_style = etree.SubElement(ref_rpr, f"{W}rStyle")
-    ref_style.set(f"{W}val", "CommentReference")
-    c_ref = etree.SubElement(ref_run, f"{W}commentReference")
-    c_ref.set(f"{W}id", str(spec.comment_id))
-
-    c_el = etree.SubElement(comments_root, f"{W}comment")
-    c_el.set(f"{W}id", str(spec.comment_id))
-    c_el.set(f"{W}author", spec.author)
-    c_el.set(f"{W}date", spec.timestamp_iso)
-    c_el.set(f"{W}initials", spec.initials)
-    cp = etree.SubElement(c_el, f"{W}p")
-    cr = etree.SubElement(cp, f"{W}r")
-    ct = etree.SubElement(cr, f"{W}t")
-    ct.set(XML_SPACE, "preserve")
-    ct.text = spec.text
-
-
-def attach_table_comment(
-    tbl_el: etree._Element,
-    comments_root: etree._Element,
-    spec: CommentSpec,
-) -> bool:
-    """Attach a Word comment to the first paragraph inside a table."""
-    first_cell_p = tbl_el.find(f".//{W}tc/{W}p")
-    if first_cell_p is None:
-        return False
-    attach_comment(first_cell_p, comments_root, spec)
-    return True
-
-
-def _validate_structural_counts(
-    after_stats: DocxStats,
-    expected: ValidationExpected,
-) -> None:
-    before = expected.before_stats
-    exp_paras = before.paragraphs + expected.inserted - expected.deleted
-    if after_stats.paragraphs != exp_paras:
-        raise InvariantViolationError(
-            f"Paragraph count mismatch: expected {exp_paras}, got {after_stats.paragraphs}"
-        )
-    exp_tables = before.tables + expected.tables_inserted
-    if after_stats.tables != exp_tables:
-        raise InvariantViolationError(
-            f"Table count mismatch: expected {exp_tables}, got {after_stats.tables}"
-        )
-    exp_drawings = before.drawings + expected.drawings_added - expected.drawings_removed
-    if after_stats.drawings != exp_drawings:
-        raise InvariantViolationError(
-            f"Drawing count mismatch: expected {exp_drawings}, got {after_stats.drawings}"
-        )
-    if after_stats.omath != before.omath - expected.omath_removed:
-        raise InvariantViolationError(
-            f"Protected counter 'omath' mismatch: expected "
-            f"{before.omath - expected.omath_removed}, got {after_stats.omath}"
-        )
-    if after_stats.ole_objects != before.ole_objects - expected.ole_objects_removed:
-        raise InvariantViolationError(
-            f"Protected counter 'ole_objects' mismatch: expected "
-            f"{before.ole_objects - expected.ole_objects_removed}, got {after_stats.ole_objects}"
-        )
-    removed_hl = before.hyperlinks - after_stats.hyperlinks
-    max_hl = expected.assertions.max_removed_hyperlinks
-    if max_hl is not None and removed_hl > max_hl:
-        raise InvariantViolationError(f"Removed {removed_hl} hyperlinks, max allowed is {max_hl}")
-
-
-def _validate_comments_integrity(
-    after_stats: DocxStats,
-    parts: ValidationXmlParts,
-    expected: ValidationExpected,
-) -> None:
-    exp_comments = expected.comments_before - expected.comments_removed + expected.comments_added
-    for field_name in ("comment_starts", "comment_ends", "comment_refs"):
-        a_val = getattr(after_stats, field_name)
-        if a_val != exp_comments:
-            raise InvariantViolationError(
-                f"Comment marker '{field_name}' mismatch: expected {exp_comments}, got {a_val}"
-            )
-    if parts.comm_root is None:
-        return
-    actual_comm = len(parts.comm_root.findall(f"{W}comment"))
-    if actual_comm != exp_comments:
-        raise InvariantViolationError(
-            f"comments.xml count mismatch: expected {exp_comments}, got {actual_comm}"
-        )
-    if not any(
-        el.get("PartName") == "/word/comments.xml" for el in parts.ct_root.findall(f"{CT}Override")
-    ):
-        raise InvariantViolationError("Missing /word/comments.xml in [Content_Types].xml")
-    if not any(
-        el.get("Type") == COMMENTS_REL_TYPE for el in parts.rels_root.findall(f"{REL}Relationship")
-    ):
-        raise InvariantViolationError(
-            "Missing comments relationship in word/_rels/document.xml.rels"
-        )
-
-
-def validate_ooxml_outcome(
-    parts: ValidationXmlParts,
-    expected: ValidationExpected,
-) -> DocxStats:
-    """Verify structural invariants, comment markers, and substring assertions."""
-    after_stats = count_stats(parts.doc_root)
-    _validate_structural_counts(after_stats, expected)
-    _validate_comments_integrity(after_stats, parts, expected)
-
-    v_full_text = "\n".join(paragraph_text(p) for p in parts.doc_root.iter(f"{W}p"))
-    for forbidden in expected.assertions.forbidden_substrings:
-        if forbidden in v_full_text:
-            raise InvariantViolationError(f"Forbidden substring still present: {forbidden!r}")
-    for required in expected.assertions.required_substrings:
-        if required not in v_full_text:
-            raise InvariantViolationError(f"Required substring missing: {required!r}")
-    return after_stats
