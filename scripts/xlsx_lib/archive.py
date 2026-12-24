@@ -198,7 +198,12 @@ def apply_patch(
         cand_out.parent.mkdir(parents=True, exist_ok=True)
 
     try:
-        write_zip_entries(cand_out, entries, overrides=patch_out.overrides)
+        write_zip_entries(
+            cand_out,
+            entries,
+            overrides=patch_out.overrides,
+            dropped=patch_out.dropped,
+        )
         try:
             verify_zip_integrity(cand_out)
         except OoxmlArchiveError as exc:

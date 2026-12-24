@@ -25,6 +25,10 @@ if TYPE_CHECKING:
     from ooxml_common.archive import ZipEntry
 
 _VOLATILE_CACHED_TYPES = frozenset({"b", "str", "s", "e"})
+_CALC_CHAIN_PART = "xl/calcChain.xml"
+_CALC_CHAIN_OVERRIDE = "/xl/calcChain.xml"
+_CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
+_REL_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 
 
 @dataclass(frozen=True)
@@ -34,6 +38,7 @@ class PatchEntriesOutcome:
     overrides: dict[str, bytes]
     cells_written: int
     print_areas_updated: int
+    dropped: frozenset[str] = frozenset()
 
 
 def _ensure_row(sheet_data: etree._Element, row_num: int) -> etree._Element:
@@ -274,6 +279,42 @@ def _apply_workbook_metadata(
     return print_areas_updated
 
 
+def strip_calc_chain(
+    entries: Mapping[str, ZipEntry],
+    overrides: dict[str, bytes],
+) -> frozenset[str]:
+    """Drop stale xl/calcChain.xml and its Content_Types / workbook.rels references."""
+    if _CALC_CHAIN_PART not in entries:
+        return frozenset()
+
+    if "[Content_Types].xml" in entries:
+        ct_bytes = overrides.get("[Content_Types].xml", entries["[Content_Types].xml"].data)
+        ct_root = parse_xml_bytes(ct_bytes)
+        ct_changed = False
+        for ov in list(ct_root.findall(f"{{{_CT_NS}}}Override")):
+            if ov.get("PartName") == _CALC_CHAIN_OVERRIDE:
+                ct_root.remove(ov)
+                ct_changed = True
+        if ct_changed:
+            overrides["[Content_Types].xml"] = serialize_xml(ct_root)
+
+    rels_path = "xl/_rels/workbook.xml.rels"
+    if rels_path in entries:
+        rels_bytes = overrides.get(rels_path, entries[rels_path].data)
+        rels_root = parse_xml_bytes(rels_bytes)
+        rels_changed = False
+        for rel in list(rels_root.findall(f"{{{_REL_NS}}}Relationship")):
+            rel_type = rel.get("Type") or ""
+            rel_target = rel.get("Target") or ""
+            if "calcChain" in rel_type or "calcChain" in rel_target:
+                rels_root.remove(rel)
+                rels_changed = True
+        if rels_changed:
+            overrides[rels_path] = serialize_xml(rels_root)
+
+    return frozenset({_CALC_CHAIN_PART})
+
+
 def apply_manifest_to_entries(
     entries: Mapping[str, ZipEntry],
     manifest: XlsxPatchManifest,
@@ -309,9 +350,11 @@ def apply_manifest_to_entries(
         overrides[xml_path] = serialize_xml(ws_root)
 
     print_areas_updated = _apply_workbook_metadata(entries, by_name, manifest, overrides)
+    dropped = strip_calc_chain(entries, overrides) if cells_written > 0 else frozenset()
 
     return PatchEntriesOutcome(
         overrides=overrides,
         cells_written=cells_written,
         print_areas_updated=print_areas_updated,
+        dropped=dropped,
     )
