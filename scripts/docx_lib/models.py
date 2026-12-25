@@ -19,6 +19,10 @@ class PatchOp(StrEnum):
     REPLACE_WITH_TABLE = "replace_with_table"
     REPLACE_MEDIA = "replace_media"
     DELETE_HEADER_FOOTER = "delete_header_footer"
+    DELETE_TABLE = "delete_table"
+    DELETE_TABLE_ROW = "delete_table_row"
+    MERGE_TABLE_ROWS = "merge_table_rows"
+    SET_TABLE_CELL = "set_table_cell"
 
 
 class TableBorderStyle(StrEnum):
@@ -198,6 +202,18 @@ class HeaderFooterTarget:
 
 
 @dataclass(frozen=True)
+class TableOpSpec:
+    """Target and payload for structural table edits (delete/merge/set cell)."""
+
+    table_index: int
+    row_index: int | None = None
+    merge_row_index: int | None = None
+    col_index: int | None = None
+    right_markups: tuple[str, ...] = ()
+    cell_markups: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class EditSpec:
     """Single declarative edit item from a patch manifest."""
 
@@ -221,6 +237,7 @@ class EditSpec:
     center_tab_equation: bool = False
     p_format: ParagraphFormatSpec | None = None
     header_footer: HeaderFooterTarget | None = None
+    table_op: TableOpSpec | None = None
 
 
 @dataclass(frozen=True)
@@ -404,6 +421,7 @@ class OoxmlPatchOutcome:
     applied: tuple[str, ...]
     comments_removed: int = 0
     tables_inserted: int = 0
+    tables_deleted: int = 0
     drawings_added: int = 0
     drawings_removed: int = 0
     omath_removed: int = 0

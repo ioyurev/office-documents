@@ -20,7 +20,18 @@ from docx_lib.models import (
     PatchManifest,
     PatchOp,
     SubstringReplacement,
+    TableOpSpec,
 )
+
+_TABLE_STRUCT_OPS = frozenset(
+    {
+        PatchOp.DELETE_TABLE,
+        PatchOp.DELETE_TABLE_ROW,
+        PatchOp.MERGE_TABLE_ROWS,
+        PatchOp.SET_TABLE_CELL,
+    }
+)
+_NON_PARAGRAPH_OPS = _TABLE_STRUCT_OPS | {PatchOp.DELETE_HEADER_FOOTER}
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -227,13 +238,64 @@ def _validate_edit_spec(spec: EditSpec) -> None:
         )
     if spec.op is PatchOp.REPLACE_MEDIA and spec.media_path is None:
         raise ValueError(f"Edit {spec.edit_id}: op=replace_media requires 'media_path'.")
+    _validate_op_target(spec)
+
+
+def _validate_op_target(spec: EditSpec) -> None:
     if spec.op is PatchOp.DELETE_HEADER_FOOTER:
         if spec.header_footer is None:
             raise ValueError(
                 f"Edit {spec.edit_id}: op=delete_header_footer requires 'header_footer'."
             )
+    elif spec.op in _TABLE_STRUCT_OPS:
+        if spec.table_op is None:
+            raise ValueError(f"Edit {spec.edit_id}: op={spec.op} requires 'table_op'.")
     elif spec.match is None:
         raise ValueError(f"Edit {spec.edit_id}: op={spec.op} requires 'match'.")
+
+
+def _parse_opt_non_neg_int(raw: object, key: str, *, edit_id: str) -> int | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, int) or isinstance(raw, bool) or raw < 0:
+        raise ValueError(f"Edit {edit_id}: 'table_op.{key}' must be a non-negative integer.")
+    return raw
+
+
+def _parse_markup_list(raw: object, key: str, *, edit_id: str) -> tuple[str, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise TypeError(f"Edit {edit_id}: 'table_op.{key}' must be a list of strings.")
+    out: list[str] = []
+    for item in raw:
+        if not isinstance(item, str):
+            raise TypeError(f"Edit {edit_id}: 'table_op.{key}' entries must be strings.")
+        parse_markup(item)
+        out.append(item)
+    return tuple(out)
+
+
+def _parse_table_op(raw_to: object, *, edit_id: str) -> TableOpSpec:
+    if not isinstance(raw_to, dict):
+        raise TypeError(f"Edit {edit_id}: 'table_op' must be a JSON object.")
+    t_idx = _parse_opt_non_neg_int(raw_to.get("table_index"), "table_index", edit_id=edit_id)
+    if t_idx is None:
+        raise ValueError(f"Edit {edit_id}: 'table_op.table_index' is required.")
+    return TableOpSpec(
+        table_index=t_idx,
+        row_index=_parse_opt_non_neg_int(raw_to.get("row_index"), "row_index", edit_id=edit_id),
+        merge_row_index=_parse_opt_non_neg_int(
+            raw_to.get("merge_row_index"), "merge_row_index", edit_id=edit_id
+        ),
+        col_index=_parse_opt_non_neg_int(raw_to.get("col_index"), "col_index", edit_id=edit_id),
+        right_markups=_parse_markup_list(
+            raw_to.get("right_markups"), "right_markups", edit_id=edit_id
+        ),
+        cell_markups=_parse_markup_list(
+            raw_to.get("cell_markups"), "cell_markups", edit_id=edit_id
+        ),
+    )
 
 
 def _parse_header_footer_target(raw_hf: object, *, edit_id: str) -> HeaderFooterTarget:
@@ -260,11 +322,13 @@ def _parse_edit_item(item: object, *, idx: int) -> EditSpec:
     op = PatchOp(str(item["op"]))
     rule = (
         None
-        if op is PatchOp.DELETE_HEADER_FOOTER and item.get("match") is None
+        if op in _NON_PARAGRAPH_OPS and item.get("match") is None
         else _parse_match_rule(item.get("match"), edit_id=edit_id)
     )
     hf_raw = item.get("header_footer")
     hf_target = _parse_header_footer_target(hf_raw, edit_id=edit_id) if hf_raw is not None else None
+    to_raw = item.get("table_op")
+    table_op_spec = _parse_table_op(to_raw, edit_id=edit_id) if to_raw is not None else None
     markup = str(item["markup"]) if "markup" in item else None
     if markup is not None:
         parse_markup(markup)
@@ -301,6 +365,7 @@ def _parse_edit_item(item: object, *, idx: int) -> EditSpec:
         center_tab_equation=bool(item.get("center_tab_equation", False)),
         p_format=p_fmt,
         header_footer=hf_target,
+        table_op=table_op_spec,
     )
     _validate_edit_spec(spec)
     return spec

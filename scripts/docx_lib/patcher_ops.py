@@ -40,6 +40,7 @@ from docx_lib.paragraph_format import (
     format_equation_paragraph_tabs,
     format_ppr_signature,
 )
+from docx_lib.table_ops import apply_table_op
 from docx_lib.tables import insert_table_after, replace_paragraph_with_table
 from docx_lib.text_ops import (
     apply_substring_replacements,
@@ -53,6 +54,16 @@ if TYPE_CHECKING:
     from lxml import etree
 
     from docx_lib.models import EditSpec, MediaInput, PatchManifest
+
+_NON_PARAGRAPH_OPS = frozenset(
+    {
+        PatchOp.DELETE_HEADER_FOOTER,
+        PatchOp.DELETE_TABLE,
+        PatchOp.DELETE_TABLE_ROW,
+        PatchOp.MERGE_TABLE_ROWS,
+        PatchOp.SET_TABLE_CELL,
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -74,6 +85,7 @@ class PatchState:
     inserted_count: int = 0
     deleted_count: int = 0
     tables_inserted: int = 0
+    tables_deleted: int = 0
     drawings_added: int = 0
     drawings_removed: int = 0
     omath_removed: int = 0
@@ -149,7 +161,7 @@ def resolve_edits(
     resolved: list[ResolvedEdit] = []
     mutated_ids: dict[int, PatchOp] = {}
     for spec in edits:
-        if spec.op is PatchOp.DELETE_HEADER_FOOTER:
+        if spec.op in _NON_PARAGRAPH_OPS:
             resolved.append(ResolvedEdit(spec=spec, paragraph_index=-1, element=None))
             continue
         if spec.match is None:
@@ -414,6 +426,18 @@ def _op_delete_header_footer(item: ResolvedEdit, rt: PatchRuntime, state: PatchS
     )
 
 
+def _op_table_struct(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) -> None:
+    spec = item.spec
+    out = apply_table_op(rt.doc_root, spec.op, spec.table_op, edit_id=spec.edit_id)
+    state.tables_deleted += out.tables_deleted
+    state.inserted_count += out.inserted_paragraphs
+    state.deleted_count += out.deleted_paragraphs
+    state.omath_removed += out.omath_removed
+    state.ole_objects_removed += out.ole_objects_removed
+    state.drawings_removed += out.drawings_removed
+    state.applied_log.append(f"[{spec.edit_id} {spec.op}] {out.summary}")
+
+
 _OP_HANDLERS: dict[PatchOp, Callable[[ResolvedEdit, PatchRuntime, PatchState], None]] = {
     PatchOp.REPLACE: _op_replace,
     PatchOp.REPLACE_SUBSTRING: _op_replace_substring,
@@ -425,6 +449,10 @@ _OP_HANDLERS: dict[PatchOp, Callable[[ResolvedEdit, PatchRuntime, PatchState], N
     PatchOp.REPLACE_WITH_TABLE: _op_replace_with_table,
     PatchOp.REPLACE_MEDIA: _op_replace_media,
     PatchOp.DELETE_HEADER_FOOTER: _op_delete_header_footer,
+    PatchOp.DELETE_TABLE: _op_table_struct,
+    PatchOp.DELETE_TABLE_ROW: _op_table_struct,
+    PatchOp.MERGE_TABLE_ROWS: _op_table_struct,
+    PatchOp.SET_TABLE_CELL: _op_table_struct,
 }
 
 

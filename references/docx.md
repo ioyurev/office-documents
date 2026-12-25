@@ -2,8 +2,8 @@
 
 ## Core Capabilities
 
-- **Read-only OOXML Inspection:** Inspect paragraph structure, `word/styles.xml`, `pPr`/`rPr` formatting signatures, protected `<m:oMath>`/`<w:object>`/`<w:drawing>` nodes, comments, tables, and text segments before editing (`uv run --no-project scripts/docx_patch.py target.docx --inspect --format markdown`).
-- **Deterministic Patching:** Exact-anchor paragraph edits, cross-run substring replacements (`new`, inline `markup`, `whole_segment`, opt-in `in_math`), inline markup (`<b>`, `<i>`, `<hl:color>`, `_{...}`, `^{...}`), native Word tables, Word comments, media replacement (PNG/TIFF/JPEG + `<asvg:svgBlip>`) and proportional drawing resizing (`target_width_cm` on `format_only`), global `style_normalization`, and orphaned `word/media/*` cleanup.
+- **Read-only OOXML Inspection:** Inspect paragraph structure, `word/header*.xml` / `word/footer*.xml` (`titlePg`, field instructions, drawings), active Word lock files (`~$*`), `word/styles.xml`, `pPr`/`rPr` formatting signatures, protected `<m:oMath>`/`<w:object>`/`<w:drawing>` nodes, comments, tables, text segments, and optional rendered PDF page counts (`--pdf-pages` via headless LibreOffice `soffice.com` + `pypdf`) before editing (`uv run --no-project scripts/docx_patch.py target.docx --inspect --format markdown`).
+- **Deterministic Patching:** Exact-anchor paragraph edits, cross-run substring replacements (`new`, inline `markup`, `whole_segment`, opt-in `in_math`), inline markup (`<b>`, `<i>`, `<hl:color>`, `_{...}`, `^{...}`), native Word tables and structural table edits (`delete_table`, `delete_table_row`, `merge_table_rows`, `set_table_cell` via `table_op`), header/footer removal (`delete_header_footer` via `header_footer`), Word comments, media replacement (PNG/TIFF/JPEG + `<asvg:svgBlip>`) and proportional drawing resizing (`target_width_cm` on `format_only`), global `style_normalization`, and orphaned `word/media/*` cleanup.
 
 ## Operational Gotchas
 

@@ -35,6 +35,7 @@ class ValidationExpected:
     comments_removed: int
     assertions: AssertionsSpec
     tables_inserted: int = 0
+    tables_deleted: int = 0
     drawings_added: int = 0
     drawings_removed: int = 0
     omath_removed: int = 0
@@ -51,7 +52,7 @@ def _validate_structural_counts(
         raise InvariantViolationError(
             f"Paragraph count mismatch: expected {exp_paras}, got {after_stats.paragraphs}"
         )
-    exp_tables = before.tables + expected.tables_inserted
+    exp_tables = before.tables + expected.tables_inserted - expected.tables_deleted
     if after_stats.tables != exp_tables:
         raise InvariantViolationError(
             f"Table count mismatch: expected {exp_tables}, got {after_stats.tables}"
