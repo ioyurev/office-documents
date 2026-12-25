@@ -30,7 +30,7 @@ metadata:
 ## Workflow
 
 1. Identify the target OOXML format (`.docx`, `.xlsx`, `.pptx`) and load its reference guide on demand (paths resolve against this skill directory).
-2. Always run `--inspect` first on a target file before constructing a JSON patch manifest.
+2. Always run `--inspect` first on a target file before constructing a JSON patch manifest; when `--inspect` reports embedded media (`pics >= 1` or `PROT=drawing`), extract and visually inspect `ppt/media/*` or `word/media/*` rather than relying on the text layer alone.
 3. Prefer `--dry-run` (and `--candidate` when verifying complex edits) before committing edits in place.
 
 ## Reference Files — Load on Demand
