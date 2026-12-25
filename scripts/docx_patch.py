@@ -2,6 +2,7 @@
 # requires-python = ">=3.11"
 # dependencies = [
 #     "lxml>=5.0.0",
+#     "pypdf>=5.0.0",
 # ]
 # ///
 """CLI entrypoint for deterministic OOXML .docx inspection and patching."""
@@ -29,6 +30,7 @@ from docx_lib.models import (
     ProtectedNodeError,
 )
 from lxml import etree
+from ooxml_common.libreoffice import LibreOfficeError
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -56,8 +58,16 @@ def _build_parser() -> argparse.ArgumentParser:
         "--inspect",
         action="store_true",
         help=(
-            "Read-only inspection of target .docx (stats, comments, tables, "
-            "media, paragraphs, and text segments)."
+            "Read-only inspection of target .docx (stats, headers/footers, "
+            "lock status, comments, tables, media, paragraphs, and text segments)."
+        ),
+    )
+    parser.add_argument(
+        "--pdf-pages",
+        action="store_true",
+        help=(
+            "With --inspect: convert a temp copy via headless LibreOffice "
+            "(soffice.com) and report PDF page count and chars per page."
         ),
     )
     parser.add_argument(
@@ -98,11 +108,14 @@ def _write_cli_output(rendered: str, output_path: Path | None) -> None:
 
 def _run_inspect_cli(args: argparse.Namespace) -> int:
     try:
-        inspect_report = inspect_docx_file(args.target_docx)
+        inspect_report = inspect_docx_file(
+            args.target_docx,
+            include_pdf_pages=args.pdf_pages,
+        )
     except FileNotFoundError as exc:
         sys.stderr.write(f"Error ({type(exc).__name__}): {exc}\n")
         return 3
-    except (zipfile.BadZipFile, etree.XMLSyntaxError, KeyError) as exc:
+    except (zipfile.BadZipFile, etree.XMLSyntaxError, KeyError, LibreOfficeError) as exc:
         sys.stderr.write(f"Error ({type(exc).__name__}): {exc}\n")
         return 5
     rendered = (

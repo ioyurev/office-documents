@@ -15,6 +15,7 @@ from docx_lib.markup import parse_markup
 from docx_lib.models import (
     AssertionsSpec,
     EditSpec,
+    HeaderFooterTarget,
     MatchRule,
     PatchManifest,
     PatchOp,
@@ -226,6 +227,30 @@ def _validate_edit_spec(spec: EditSpec) -> None:
         )
     if spec.op is PatchOp.REPLACE_MEDIA and spec.media_path is None:
         raise ValueError(f"Edit {spec.edit_id}: op=replace_media requires 'media_path'.")
+    if spec.op is PatchOp.DELETE_HEADER_FOOTER:
+        if spec.header_footer is None:
+            raise ValueError(
+                f"Edit {spec.edit_id}: op=delete_header_footer requires 'header_footer'."
+            )
+    elif spec.match is None:
+        raise ValueError(f"Edit {spec.edit_id}: op={spec.op} requires 'match'.")
+
+
+def _parse_header_footer_target(raw_hf: object, *, edit_id: str) -> HeaderFooterTarget:
+    if not isinstance(raw_hf, dict):
+        raise TypeError(f"Edit {edit_id}: 'header_footer' must be a JSON object.")
+    kind = str(raw_hf.get("kind", "")).strip()
+    if kind not in {"header", "footer"}:
+        raise ValueError(f"Edit {edit_id}: 'header_footer.kind' must be 'header' or 'footer'.")
+    ref_type = _parse_opt_nonempty_str(
+        raw_hf.get("ref_type"), edit_id=edit_id, field_name="header_footer.ref_type"
+    )
+    part_name = _parse_opt_nonempty_str(
+        raw_hf.get("part_name"), edit_id=edit_id, field_name="header_footer.part_name"
+    )
+    if ref_type is None and part_name is None:
+        raise ValueError(f"Edit {edit_id}: 'header_footer' requires 'ref_type' or 'part_name'.")
+    return HeaderFooterTarget(kind=kind, ref_type=ref_type, part_name=part_name)
 
 
 def _parse_edit_item(item: object, *, idx: int) -> EditSpec:
@@ -233,7 +258,13 @@ def _parse_edit_item(item: object, *, idx: int) -> EditSpec:
         raise TypeError(f"Edit entry #{idx} must be a JSON object.")
     edit_id = str(item.get("id", f"E-{idx + 1:02d}"))
     op = PatchOp(str(item["op"]))
-    rule = _parse_match_rule(item.get("match"), edit_id=edit_id)
+    rule = (
+        None
+        if op is PatchOp.DELETE_HEADER_FOOTER and item.get("match") is None
+        else _parse_match_rule(item.get("match"), edit_id=edit_id)
+    )
+    hf_raw = item.get("header_footer")
+    hf_target = _parse_header_footer_target(hf_raw, edit_id=edit_id) if hf_raw is not None else None
     markup = str(item["markup"]) if "markup" in item else None
     if markup is not None:
         parse_markup(markup)
@@ -269,6 +300,7 @@ def _parse_edit_item(item: object, *, idx: int) -> EditSpec:
         allow_object_to_drawing=bool(item.get("allow_object_to_drawing", False)),
         center_tab_equation=bool(item.get("center_tab_equation", False)),
         p_format=p_fmt,
+        header_footer=hf_target,
     )
     _validate_edit_spec(spec)
     return spec

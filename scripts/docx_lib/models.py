@@ -18,6 +18,7 @@ class PatchOp(StrEnum):
     INSERT_TABLE_AFTER = "insert_table_after"
     REPLACE_WITH_TABLE = "replace_with_table"
     REPLACE_MEDIA = "replace_media"
+    DELETE_HEADER_FOOTER = "delete_header_footer"
 
 
 class TableBorderStyle(StrEnum):
@@ -188,12 +189,21 @@ class StyleNormalizationSpec:
 
 
 @dataclass(frozen=True)
+class HeaderFooterTarget:
+    """Target specification for deleting a header or footer part."""
+
+    kind: str
+    ref_type: str | None = None
+    part_name: str | None = None
+
+
+@dataclass(frozen=True)
 class EditSpec:
     """Single declarative edit item from a patch manifest."""
 
     edit_id: str
     op: PatchOp
-    match: MatchRule
+    match: MatchRule | None = None
     markup: str | None = None
     comment: str | None = None
     replace_existing_comments: bool = False
@@ -210,6 +220,7 @@ class EditSpec:
     allow_object_to_drawing: bool = False
     center_tab_equation: bool = False
     p_format: ParagraphFormatSpec | None = None
+    header_footer: HeaderFooterTarget | None = None
 
 
 @dataclass(frozen=True)
@@ -316,6 +327,19 @@ class CommentInfo:
 
 
 @dataclass(frozen=True)
+class HeaderFooterInfo:
+    """Summary of one header or footer XML part inside a .docx archive."""
+
+    part_name: str
+    kind: str
+    ref_type: str | None
+    rel_id: str | None
+    text: str
+    fields: tuple[str, ...] = ()
+    drawings: int = 0
+
+
+@dataclass(frozen=True)
 class TableInfo:
     """Summary of one Word table extracted during inspection."""
 
@@ -359,6 +383,11 @@ class DocxInspectReport:
     rpr_summary: dict[str, int] = field(default_factory=dict)
     superscript_citations: tuple[str, ...] = ()
     inline_citations_count: int = 0
+    headers_footers: tuple[HeaderFooterInfo, ...] = ()
+    has_title_pg: bool = False
+    lock_file: str | None = None
+    pdf_page_count: int | None = None
+    pdf_chars_per_page: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -382,6 +411,7 @@ class OoxmlPatchOutcome:
     media_replaced: int = 0
     media_writes: tuple[MediaWrite, ...] = ()
     removed_media_paths: tuple[str, ...] = ()
+    dropped_parts: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -101,7 +101,7 @@ def _write_and_verify_candidate(
     outcome: OoxmlPatchOutcome,
     expected_media: list[str],
 ) -> None:
-    dropped_media = frozenset(outcome.removed_media_paths)
+    dropped_media = frozenset(outcome.removed_media_paths) | frozenset(outcome.dropped_parts)
     added_entries: dict[str, bytes] = {}
     if outcome.parts.comments_xml is not None and "word/comments.xml" not in entries:
         added_entries["word/comments.xml"] = outcome.parts.comments_xml

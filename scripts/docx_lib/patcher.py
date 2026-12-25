@@ -186,6 +186,7 @@ def _finalize_patch_outcome(ctx: _FinalizeContext) -> OoxmlPatchOutcome:
         media_replaced=state.media_replaced,
         media_writes=tuple(state.media_writes),
         removed_media_paths=orphaned_media,
+        dropped_parts=tuple(dict.fromkeys(state.dropped_parts)),
     )
 
 

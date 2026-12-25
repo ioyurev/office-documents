@@ -16,6 +16,7 @@ from ooxml_common.archive import (
     verify_zip_integrity,
     write_zip_entries,
 )
+from ooxml_common.libreoffice import find_soffice_binary
 from ooxml_common.xml_utils import parse_xml_bytes, serialize_xml
 
 from xlsx_lib.coords import parse_qualified_cell_ref
@@ -35,7 +36,7 @@ from xlsx_lib.models import (
     XlsxPatchReport,
 )
 from xlsx_lib.patcher import apply_manifest_to_entries, merge_recalc_values, set_full_calc_on_load
-from xlsx_lib.recalc import find_soffice_binary, run_libreoffice_recalc
+from xlsx_lib.recalc import run_libreoffice_recalc
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

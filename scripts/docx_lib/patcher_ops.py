@@ -12,6 +12,7 @@ from docx_lib.comments import (
     remove_paragraph_comments,
 )
 from docx_lib.constants import M, W
+from docx_lib.header_footer import delete_header_footer_part
 from docx_lib.markup import (
     has_drawing_nodes,
     has_non_drawing_protected_nodes,
@@ -60,7 +61,7 @@ class ResolvedEdit:
 
     spec: EditSpec
     paragraph_index: int
-    element: etree._Element
+    element: etree._Element | None
 
 
 @dataclass
@@ -80,6 +81,7 @@ class PatchState:
     media_replaced: int = 0
     removed_rids: list[str] = field(default_factory=list)
     media_writes: list[MediaWrite] = field(default_factory=list)
+    dropped_parts: list[str] = field(default_factory=list)
     applied_log: list[str] = field(default_factory=list)
 
 
@@ -102,7 +104,10 @@ def _validate_mutated_target(
     target_edit: ResolvedEdit,
     mutated_ids: dict[int, PatchOp],
 ) -> None:
-    if spec.op not in (PatchOp.REPLACE, PatchOp.DELETE, PatchOp.REPLACE_WITH_TABLE):
+    if (
+        spec.op not in (PatchOp.REPLACE, PatchOp.DELETE, PatchOp.REPLACE_WITH_TABLE)
+        or target_edit.element is None
+    ):
         return
     if target_edit.paragraph_index in mutated_ids:
         prev_op = mutated_ids[target_edit.paragraph_index]
@@ -144,10 +149,16 @@ def resolve_edits(
     resolved: list[ResolvedEdit] = []
     mutated_ids: dict[int, PatchOp] = {}
     for spec in edits:
+        if spec.op is PatchOp.DELETE_HEADER_FOOTER:
+            resolved.append(ResolvedEdit(spec=spec, paragraph_index=-1, element=None))
+            continue
+        if spec.match is None:
+            raise ValueError(f"Edit {spec.edit_id}: op={spec.op} requires 'match'.")
+        rule = spec.match
         hits = [
             ResolvedEdit(spec=spec, paragraph_index=idx, element=p)
             for idx, p in enumerate(paragraphs)
-            if match_rule_on_element(spec.match, p)
+            if match_rule_on_element(rule, p)
         ]
         if spec.match.occurrence is None:
             if len(hits) != 1:
@@ -193,8 +204,14 @@ def _maybe_strip_comments(
         state.comments_removed += remove_paragraph_comments(p_el, rt.comments_root)
 
 
+def _require_para(item: ResolvedEdit) -> etree._Element:
+    if item.element is None:
+        raise DocxPatchError(f"Edit {item.spec.edit_id}: op={item.spec.op} requires a paragraph.")
+    return item.element
+
+
 def _op_replace(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) -> None:
-    spec, p_idx, p_el = item.spec, item.paragraph_index, item.element
+    spec, p_idx, p_el = item.spec, item.paragraph_index, _require_para(item)
     if spec.markup is None:
         raise ValueError(f"Edit {spec.edit_id}: replace requires markup.")
     _maybe_strip_comments(p_el, spec, rt, state)
@@ -211,7 +228,7 @@ def _op_replace(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) -> None
 
 
 def _op_replace_substring(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) -> None:
-    spec, p_idx, p_el = item.spec, item.paragraph_index, item.element
+    spec, p_idx, p_el = item.spec, item.paragraph_index, _require_para(item)
     _maybe_strip_comments(p_el, spec, rt, state)
     if spec.p_format is not None:
         apply_paragraph_format(p_el, spec.p_format)
@@ -227,7 +244,7 @@ def _op_replace_substring(item: ResolvedEdit, rt: PatchRuntime, state: PatchStat
 
 
 def _op_comment_only(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) -> None:
-    spec, p_idx, p_el = item.spec, item.paragraph_index, item.element
+    spec, p_idx, p_el = item.spec, item.paragraph_index, _require_para(item)
     if spec.comment is None and not spec.replace_existing_comments:
         raise ValueError(
             f"Edit {spec.edit_id}: comment_only requires comment or replace_existing_comments."
@@ -243,7 +260,7 @@ def _op_comment_only(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) ->
 
 
 def _op_insert_after(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) -> None:
-    spec, p_idx, p_el = item.spec, item.paragraph_index, item.element
+    spec, p_idx, p_el = item.spec, item.paragraph_index, _require_para(item)
     if spec.markup is None:
         raise ValueError(f"Edit {spec.edit_id}: insert_after requires markup.")
     new_p = insert_paragraph_after(p_el, spec.markup)
@@ -258,7 +275,7 @@ def _op_insert_after(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) ->
 
 
 def _op_insert_table_after(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) -> None:
-    spec, p_idx, p_el = item.spec, item.paragraph_index, item.element
+    spec, p_idx, p_el = item.spec, item.paragraph_index, _require_para(item)
     if spec.table is None:
         raise ValueError(f"Edit {spec.edit_id}: insert_table_after requires table.")
     tbl_out = insert_table_after(p_el, spec.table, printable_width=rt.printable_width)
@@ -276,7 +293,7 @@ def _op_insert_table_after(item: ResolvedEdit, rt: PatchRuntime, state: PatchSta
 
 
 def _op_format_only(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) -> None:
-    spec, p_idx, p_el = item.spec, item.paragraph_index, item.element
+    spec, p_idx, p_el = item.spec, item.paragraph_index, _require_para(item)
     if spec.p_format is None and spec.target_width_cm is None:
         raise ValueError(f"Edit {spec.edit_id}: format_only requires p_format or target_width_cm.")
     _maybe_strip_comments(p_el, spec, rt, state)
@@ -299,7 +316,7 @@ def _op_format_only(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) -> 
 
 
 def _op_delete(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) -> None:
-    spec, p_idx, p_el = item.spec, item.paragraph_index, item.element
+    spec, p_idx, p_el = item.spec, item.paragraph_index, _require_para(item)
     parent = p_el.getparent()
     if parent is None:
         raise DocxPatchError(f"Edit {spec.edit_id}: paragraph p#{p_idx} has no parent.")
@@ -314,7 +331,7 @@ def _op_delete(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) -> None:
 
 
 def _op_replace_with_table(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) -> None:
-    spec, p_idx, p_el = item.spec, item.paragraph_index, item.element
+    spec, p_idx, p_el = item.spec, item.paragraph_index, _require_para(item)
     if spec.table is None:
         raise ValueError(f"Edit {spec.edit_id}: replace_with_table requires table.")
     _maybe_strip_comments(p_el, spec, rt, state)
@@ -343,7 +360,7 @@ def _op_replace_with_table(item: ResolvedEdit, rt: PatchRuntime, state: PatchSta
 
 
 def _op_replace_media(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) -> None:
-    spec, p_idx, p_el = item.spec, item.paragraph_index, item.element
+    spec, p_idx, p_el = item.spec, item.paragraph_index, _require_para(item)
     if rt.media_inputs is None or spec.edit_id not in rt.media_inputs:
         raise FileNotFoundError(
             f"Edit {spec.edit_id}: missing media payload for {spec.media_path!r}."
@@ -378,6 +395,25 @@ def _op_replace_media(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) -
     state.applied_log.append(f"[{spec.edit_id} replace_media @ p#{p_idx}] -> {targets_str}")
 
 
+def _op_delete_header_footer(item: ResolvedEdit, rt: PatchRuntime, state: PatchState) -> None:
+    spec = item.spec
+    if spec.header_footer is None:
+        raise ValueError(f"Edit {spec.edit_id}: delete_header_footer requires header_footer.")
+    res = delete_header_footer_part(
+        doc_root=rt.doc_root,
+        rels_root=rt.rels_root,
+        ct_root=rt.ct_root,
+        kind=spec.header_footer.kind,
+        ref_type=spec.header_footer.ref_type,
+        part_name=spec.header_footer.part_name,
+        edit_id=spec.edit_id,
+    )
+    state.dropped_parts.extend(res.dropped_parts)
+    state.applied_log.append(
+        f"[{spec.edit_id} delete_header_footer] dropped={list(res.dropped_parts)}"
+    )
+
+
 _OP_HANDLERS: dict[PatchOp, Callable[[ResolvedEdit, PatchRuntime, PatchState], None]] = {
     PatchOp.REPLACE: _op_replace,
     PatchOp.REPLACE_SUBSTRING: _op_replace_substring,
@@ -388,6 +424,7 @@ _OP_HANDLERS: dict[PatchOp, Callable[[ResolvedEdit, PatchRuntime, PatchState], N
     PatchOp.DELETE: _op_delete,
     PatchOp.REPLACE_WITH_TABLE: _op_replace_with_table,
     PatchOp.REPLACE_MEDIA: _op_replace_media,
+    PatchOp.DELETE_HEADER_FOOTER: _op_delete_header_footer,
 }
 
 

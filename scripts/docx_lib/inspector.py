@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 import re
+import tempfile
 import zipfile
 from collections import Counter
 from dataclasses import asdict, dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from lxml import etree
+from ooxml_common.archive import find_office_lock
+from ooxml_common.libreoffice import PdfPagesInfo, convert_to_pdf, count_pdf_pages
 
 from docx_lib.constants import PROTECTED_TAGS, M, W
+from docx_lib.header_footer import inspect_headers_footers
 from docx_lib.markup import (
     count_stats,
     normalize_text,
@@ -31,7 +36,7 @@ from docx_lib.paragraph_format import (
 from docx_lib.text_ops import collect_text_segments
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Mapping
 
 _MAX_PREVIEW_CITATIONS = 20
 
@@ -207,18 +212,27 @@ def _inspect_tables(doc_root: etree._Element) -> tuple[TableInfo, ...]:
     return tuple(out)
 
 
-def inspect_ooxml(
+def inspect_ooxml(  # noqa: PLR0913 -- optional inspection metadata fields
     parts: OoxmlParts,
     *,
     target: str,
     size_bytes: int,
     media_files: tuple[str, ...] = (),
+    header_footer_parts: Mapping[str, bytes] | None = None,
+    lock_file: str | None = None,
+    pdf_pages: PdfPagesInfo | None = None,
 ) -> DocxInspectReport:
     """Inspect OOXML parts and return structured paragraph, table, style, and segment map."""
     parser = etree.XMLParser(remove_blank_text=False)
     doc_root = etree.fromstring(parts.document_xml, parser)
     stats = count_stats(doc_root)
     styles_hdr = _inspect_styles_header(parts.styles_xml, parser)
+    hf_res = inspect_headers_footers(
+        doc_root,
+        parts.rels_xml,
+        header_footer_parts if header_footer_parts is not None else {},
+        parser,
+    )
 
     acc = _InspectAcc(
         ppr_counts=Counter(),
@@ -249,13 +263,27 @@ def inspect_ooxml(
         rpr_summary=dict(acc.rpr_counts.most_common()),
         superscript_citations=tuple(acc.sup_citations),
         inline_citations_count=inline_cit_cnt,
+        headers_footers=hf_res.items,
+        has_title_pg=hf_res.has_title_pg,
+        lock_file=lock_file,
+        pdf_page_count=(pdf_pages.page_count if pdf_pages is not None else None),
+        pdf_chars_per_page=(pdf_pages.chars_per_page if pdf_pages is not None else ()),
     )
 
 
-def inspect_docx_file(target_docx: Path) -> DocxInspectReport:
+def _is_header_footer_part(name: str) -> bool:
+    return name.endswith(".xml") and name.startswith(("word/header", "word/footer"))
+
+
+def inspect_docx_file(
+    target_docx: Path,
+    *,
+    include_pdf_pages: bool = False,
+) -> DocxInspectReport:
     """Read a .docx archive on disk in read-only mode and build a DocxInspectReport."""
     if not target_docx.is_file():
         raise FileNotFoundError(f"Target .docx not found: {target_docx}")
+    lock_path = find_office_lock(target_docx)
     with zipfile.ZipFile(target_docx, "r") as zf:
         names = set(zf.namelist())
         parts = OoxmlParts(
@@ -265,12 +293,21 @@ def inspect_docx_file(target_docx: Path) -> DocxInspectReport:
             comments_xml=(zf.read("word/comments.xml") if "word/comments.xml" in names else None),
             styles_xml=(zf.read("word/styles.xml") if "word/styles.xml" in names else None),
         )
+        hf_parts = {n: zf.read(n) for n in sorted(names) if _is_header_footer_part(n)}
         media = tuple(sorted(n for n in names if n.startswith("word/media/")))
+    pdf_info: PdfPagesInfo | None = None
+    if include_pdf_pages:
+        with tempfile.TemporaryDirectory(prefix="docx_pdf_") as tmp_str:
+            pdf_path = convert_to_pdf(target_docx, work_dir=Path(tmp_str))
+            pdf_info = count_pdf_pages(pdf_path)
     return inspect_ooxml(
         parts,
         target=str(target_docx),
         size_bytes=target_docx.stat().st_size,
         media_files=media,
+        header_footer_parts=hf_parts,
+        lock_file=(lock_path.name if lock_path is not None else None),
+        pdf_pages=pdf_info,
     )
 
 
@@ -296,6 +333,24 @@ def render_inspect_markdown(report: DocxInspectReport) -> str:
         "",
         "## Style Summary (rPr)",
         *(f"- {cnt:4d}x {sig}" for sig, cnt in report.rpr_summary.items()),
+        "",
+        *([f"Lock file: {report.lock_file}"] if report.lock_file is not None else []),
+        *(
+            [
+                f"PDF pages: {report.pdf_page_count} "
+                f"(chars_per_page={list(report.pdf_chars_per_page)})"
+            ]
+            if report.pdf_page_count is not None
+            else []
+        ),
+        "",
+        f"## Headers & Footers ({len(report.headers_footers)}, titlePg={report.has_title_pg})",
+        *(
+            f"- {hf.part_name} [{hf.kind} type={hf.ref_type or 'unreferenced'} "
+            f"rel={hf.rel_id or 'none'} drawings={hf.drawings} "
+            f"fields={list(hf.fields) if hf.fields else []}]: {hf.text!r}"
+            for hf in report.headers_footers
+        ),
         "",
         f"## Comments ({len(report.comments)})",
         *(

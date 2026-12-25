@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 import sys
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ooxml_common.archive import ZipEntry, read_zip_entries, write_zip_entries
+from ooxml_common.libreoffice import find_soffice_binary
 from ooxml_common.xml_utils import parse_xml_bytes, serialize_xml
 
 from xlsx_lib.inspector import resolve_sheet_map
@@ -19,6 +18,7 @@ from xlsx_lib.patcher import clear_formula_caches
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -28,28 +28,6 @@ class LoRecalcResult:
     entries: dict[str, ZipEntry]
     engine: str
     duration_s: float
-
-
-def find_soffice_binary() -> Path | None:
-    """Locate console-subsystem LibreOffice launcher (soffice.com on Windows)."""
-    if sys.platform == "win32":
-        from_path = shutil.which("soffice.com")
-        if from_path is not None:
-            return Path(from_path)
-        for candidate in (
-            Path(r"C:\Program Files\LibreOffice\program\soffice.com"),
-            Path(r"C:\Program Files (x86)\LibreOffice\program\soffice.com"),
-        ):
-            if candidate.is_file():
-                return candidate
-        return None
-
-    for name in ("soffice", "libreoffice"):
-        found = shutil.which(name)
-        if found is not None:
-            return Path(found)
-    mac_path = Path("/Applications/LibreOffice.app/Contents/MacOS/soffice")
-    return mac_path if mac_path.is_file() else None
 
 
 def _prepare_cache_cleared_copy(
