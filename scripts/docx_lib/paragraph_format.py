@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from lxml import etree
 
 from docx_lib.constants import PRESERVED_MATH_FONTS, M, W
+from docx_lib.fields import has_vanish_flag
 from docx_lib.models import AnchorMatchError, DocxPatchError
 
 if TYPE_CHECKING:
@@ -70,6 +71,7 @@ def format_rpr_signature(rpr: etree._Element | None) -> str:
         ("B" if _is_flag_enabled(rpr, "b") else "")
         + ("I" if _is_flag_enabled(rpr, "i") else "")
         + ("U" if _is_flag_enabled(rpr, "u") else "")
+        + ("V" if has_vanish_flag(rpr) else "")
     ) or "-"
     return f"font={font_str} sz={sz_str} flags={flags} va={va_str} col={col_str}"
 

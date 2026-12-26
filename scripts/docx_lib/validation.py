@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from docx_lib.constants import COMMENTS_REL_TYPE, CT, REL, W
+from docx_lib.fields import inspect_fields_and_hidden
 from docx_lib.markup import count_stats, paragraph_text
 from docx_lib.models import AssertionsSpec, DocxStats, InvariantViolationError
 
@@ -21,6 +22,7 @@ class ValidationXmlParts:
     ct_root: etree._Element
     rels_root: etree._Element
     comm_root: etree._Element | None
+    styles_root: etree._Element | None = None
 
 
 @dataclass(frozen=True)
@@ -125,4 +127,26 @@ def validate_ooxml_outcome(
     for required in expected.assertions.required_substrings:
         if required not in v_full_text:
             raise InvariantViolationError(f"Required substring missing: {required!r}")
+
+    if (
+        expected.assertions.max_hidden_runs is not None
+        or expected.assertions.max_fields is not None
+    ):
+        audit = inspect_fields_and_hidden(parts.doc_root, parts.styles_root)
+        if (
+            expected.assertions.max_hidden_runs is not None
+            and len(audit.hidden_runs) > expected.assertions.max_hidden_runs
+        ):
+            raise InvariantViolationError(
+                f"Hidden runs count ({len(audit.hidden_runs)}) exceeds "
+                f"max_hidden_runs ({expected.assertions.max_hidden_runs})."
+            )
+        if (
+            expected.assertions.max_fields is not None
+            and audit.total_fields > expected.assertions.max_fields
+        ):
+            raise InvariantViolationError(
+                f"Fields count ({audit.total_fields}) exceeds "
+                f"max_fields ({expected.assertions.max_fields})."
+            )
     return after_stats

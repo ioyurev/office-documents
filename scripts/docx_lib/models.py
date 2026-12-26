@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from docx_lib.fields import DocumentCleanupSpec, FieldIssue, HiddenRunInfo
 
 
 class PatchOp(StrEnum):
@@ -247,6 +251,8 @@ class AssertionsSpec:
     forbidden_substrings: tuple[str, ...] = ()
     required_substrings: tuple[str, ...] = ()
     max_removed_hyperlinks: int | None = None
+    max_hidden_runs: int | None = None
+    max_fields: int | None = None
 
 
 @dataclass(frozen=True)
@@ -258,6 +264,7 @@ class PatchManifest:
     edits: tuple[EditSpec, ...]
     assertions: AssertionsSpec
     style_normalization: StyleNormalizationSpec | None = None
+    document_cleanup: DocumentCleanupSpec | None = None
 
 
 @dataclass(frozen=True)
@@ -405,6 +412,9 @@ class DocxInspectReport:
     lock_file: str | None = None
     pdf_page_count: int | None = None
     pdf_chars_per_page: tuple[int, ...] = ()
+    fields_count: int = 0
+    hidden_runs: tuple[HiddenRunInfo, ...] = ()
+    field_issues: tuple[FieldIssue, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -430,6 +440,8 @@ class OoxmlPatchOutcome:
     media_writes: tuple[MediaWrite, ...] = ()
     removed_media_paths: tuple[str, ...] = ()
     dropped_parts: tuple[str, ...] = ()
+    vanish_cleared: int = 0
+    fields_unlinked: int = 0
 
 
 @dataclass(frozen=True)
@@ -453,3 +465,5 @@ class PatchReport:
     ole_objects_removed: int = 0
     media_replaced: int = 0
     media_removed: int = 0
+    vanish_cleared: int = 0
+    fields_unlinked: int = 0

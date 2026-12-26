@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from docx_lib.manifest_fields import (
+    parse_document_cleanup,
     parse_p_format,
     parse_style_normalization,
     parse_table_spec,
@@ -380,13 +381,21 @@ def _parse_assertions(a_raw: object) -> AssertionsSpec:
     req_raw = a_raw.get("required_substrings", [])
     if not isinstance(forb_raw, list) or not isinstance(req_raw, list):
         raise TypeError("Assertion substring fields must be lists.")
-    max_hl_raw = a_raw.get("max_removed_hyperlinks")
-    if max_hl_raw is not None and not isinstance(max_hl_raw, int):
-        raise TypeError("'max_removed_hyperlinks' must be an integer or null.")
+    max_hl_raw = _parse_opt_non_neg_int(
+        a_raw.get("max_removed_hyperlinks"), "max_removed_hyperlinks", edit_id="assertions"
+    )
+    max_hidden_raw = _parse_opt_non_neg_int(
+        a_raw.get("max_hidden_runs"), "max_hidden_runs", edit_id="assertions"
+    )
+    max_fields_raw = _parse_opt_non_neg_int(
+        a_raw.get("max_fields"), "max_fields", edit_id="assertions"
+    )
     return AssertionsSpec(
         forbidden_substrings=tuple(str(x) for x in forb_raw),
         required_substrings=tuple(str(x) for x in req_raw),
         max_removed_hyperlinks=max_hl_raw,
+        max_hidden_runs=max_hidden_raw,
+        max_fields=max_fields_raw,
     )
 
 
@@ -440,10 +449,17 @@ def parse_manifest_data(raw: object) -> PatchManifest:
 
     norm_raw = raw.get("style_normalization")
     style_norm = parse_style_normalization(norm_raw) if norm_raw is not None else None
+    cleanup_raw = raw.get("document_cleanup")
+    doc_cleanup = parse_document_cleanup(cleanup_raw) if cleanup_raw is not None else None
 
     raw_edits = raw.get("edits", [])
-    if not isinstance(raw_edits, list) or (not raw_edits and style_norm is None):
-        raise ValueError("Manifest must contain a non-empty 'edits' list or 'style_normalization'.")
+    if not isinstance(raw_edits, list) or (
+        not raw_edits and style_norm is None and doc_cleanup is None
+    ):
+        raise ValueError(
+            "Manifest must contain a non-empty 'edits' list, "
+            "'style_normalization', or 'document_cleanup'."
+        )
 
     edits = tuple(_parse_edit_item(item, idx=idx) for idx, item in enumerate(raw_edits))
     assertions = _parse_assertions(raw.get("assertions"))
@@ -454,6 +470,7 @@ def parse_manifest_data(raw: object) -> PatchManifest:
         edits=edits,
         assertions=assertions,
         style_normalization=style_norm,
+        document_cleanup=doc_cleanup,
     )
 
 

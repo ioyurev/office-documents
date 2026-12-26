@@ -183,7 +183,17 @@ def parse_markup(markup: str) -> tuple[RunSegment, ...]:
     return tuple(state.segments)
 
 
-_INLINE_STYLE_RPR_TAGS = ("vertAlign", "highlight", "b", "bCs", "i", "iCs")
+_INLINE_STYLE_RPR_TAGS = (
+    "vertAlign",
+    "highlight",
+    "b",
+    "bCs",
+    "i",
+    "iCs",
+    "vanish",
+    "webHidden",
+    "specVanish",
+)
 
 
 def build_base_rpr(p: etree._Element) -> etree._Element:
@@ -210,6 +220,9 @@ def build_base_rpr(p: etree._Element) -> etree._Element:
         "iCs",
         "caps",
         "smallCaps",
+        "vanish",
+        "webHidden",
+        "specVanish",
     ):
         for el in list(out.findall(f"{W}{tag}")):
             out.remove(el)

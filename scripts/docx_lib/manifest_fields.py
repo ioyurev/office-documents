@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from docx_lib.constants import VALID_TAB_STOP_VALS
+from docx_lib.fields import DocumentCleanupSpec
 from docx_lib.markup import parse_markup
 from docx_lib.models import (
     ParagraphFormatSpec,
@@ -339,3 +340,21 @@ def parse_style_normalization(raw_norm: object) -> StyleNormalizationSpec:
         remove_empty_paragraphs=bool(raw_norm.get("remove_empty_paragraphs", False)),
         keep_tables_together=bool(raw_norm.get("keep_tables_together", False)),
     )
+
+
+def parse_document_cleanup(raw_cleanup: object) -> DocumentCleanupSpec:
+    """Validate and deserialize a DocumentCleanupSpec dictionary."""
+    if not isinstance(raw_cleanup, dict):
+        raise TypeError("'document_cleanup' must be a JSON object.")
+    for key in ("clear_vanish", "unlink_fields", "clear_ref_bookmarks"):
+        val = raw_cleanup.get(key)
+        if val is not None and not isinstance(val, bool):
+            raise TypeError(f"'document_cleanup.{key}' must be a boolean.")
+    spec = DocumentCleanupSpec(
+        clear_vanish=bool(raw_cleanup.get("clear_vanish", False)),
+        unlink_fields=bool(raw_cleanup.get("unlink_fields", False)),
+        clear_ref_bookmarks=bool(raw_cleanup.get("clear_ref_bookmarks", False)),
+    )
+    if not (spec.clear_vanish or spec.unlink_fields or spec.clear_ref_bookmarks):
+        raise ValueError("'document_cleanup' must enable at least one cleanup flag.")
+    return spec

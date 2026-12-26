@@ -15,6 +15,7 @@ from ooxml_common.archive import find_office_lock
 from ooxml_common.libreoffice import PdfPagesInfo, convert_to_pdf, count_pdf_pages
 
 from docx_lib.constants import PROTECTED_TAGS, M, W
+from docx_lib.fields import inspect_fields_and_hidden
 from docx_lib.header_footer import inspect_headers_footers
 from docx_lib.markup import (
     count_stats,
@@ -225,8 +226,12 @@ def inspect_ooxml(  # noqa: PLR0913 -- optional inspection metadata fields
     """Inspect OOXML parts and return structured paragraph, table, style, and segment map."""
     parser = etree.XMLParser(remove_blank_text=False)
     doc_root = etree.fromstring(parts.document_xml, parser)
+    styles_root = (
+        etree.fromstring(parts.styles_xml, parser) if parts.styles_xml is not None else None
+    )
     stats = count_stats(doc_root)
     styles_hdr = _inspect_styles_header(parts.styles_xml, parser)
+    fields_audit = inspect_fields_and_hidden(doc_root, styles_root)
     hf_res = inspect_headers_footers(
         doc_root,
         parts.rels_xml,
@@ -268,6 +273,9 @@ def inspect_ooxml(  # noqa: PLR0913 -- optional inspection metadata fields
         lock_file=lock_file,
         pdf_page_count=(pdf_pages.page_count if pdf_pages is not None else None),
         pdf_chars_per_page=(pdf_pages.chars_per_page if pdf_pages is not None else ()),
+        fields_count=fields_audit.total_fields,
+        hidden_runs=fields_audit.hidden_runs,
+        field_issues=fields_audit.field_issues,
     )
 
 
@@ -350,6 +358,20 @@ def render_inspect_markdown(report: DocxInspectReport) -> str:
             f"rel={hf.rel_id or 'none'} drawings={hf.drawings} "
             f"fields={list(hf.fields) if hf.fields else []}]: {hf.text!r}"
             for hf in report.headers_footers
+        ),
+        "",
+        f"Fields: total={report.fields_count}, issues={len(report.field_issues)}",
+        "",
+        f"## Hidden Text ({len(report.hidden_runs)})",
+        *(
+            f"- p#{hr.paragraph_index:03d} [{','.join(hr.tags)}]: {hr.text!r}"
+            for hr in report.hidden_runs
+        ),
+        "",
+        f"## Field Issues ({len(report.field_issues)})",
+        *(
+            f"- p#{fi.paragraph_index:03d} [{fi.kind}] instr={fi.instruction!r} disp={fi.display!r}"
+            for fi in report.field_issues
         ),
         "",
         f"## Comments ({len(report.comments)})",

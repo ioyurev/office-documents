@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from lxml import etree
 
 from docx_lib.constants import COMMENTS_CONTENT_TYPE, COMMENTS_REL_TYPE, CT, REL, W_NS, W
+from docx_lib.fields import clear_vanish_in_document, unlink_fields_in_document
 from docx_lib.markup import count_stats
 from docx_lib.media import collect_orphaned_media_paths
 from docx_lib.models import OoxmlParts, OoxmlPatchOutcome
@@ -44,6 +45,8 @@ class _FinalizeContext:
     state: PatchState
     extra_rels_xmls: Sequence[bytes]
     has_existing_comments: bool
+    vanish_cleared: int = 0
+    fields_unlinked: int = 0
 
 
 def _init_comments_root(
@@ -145,6 +148,7 @@ def _finalize_patch_outcome(ctx: _FinalizeContext) -> OoxmlPatchOutcome:
             ct_root=etree.fromstring(out_ct_xml),
             rels_root=etree.fromstring(out_rels_xml),
             comm_root=etree.fromstring(out_comm_xml) if out_comm_xml is not None else None,
+            styles_root=etree.fromstring(out_styles_xml) if out_styles_xml is not None else None,
         ),
         ValidationExpected(
             before_stats=ctx.before_stats,
@@ -189,6 +193,8 @@ def _finalize_patch_outcome(ctx: _FinalizeContext) -> OoxmlPatchOutcome:
         media_writes=tuple(state.media_writes),
         removed_media_paths=orphaned_media,
         dropped_parts=tuple(dict.fromkeys(state.dropped_parts)),
+        vanish_cleared=ctx.vanish_cleared,
+        fields_unlinked=ctx.fields_unlinked,
     )
 
 
@@ -211,6 +217,25 @@ def patch_ooxml_parts(
     )
     before_stats = count_stats(doc_root)
     comm_init = _init_comments_root(parts.comments_xml, parser)
+    cleanup_logs: list[str] = []
+    vanish_cleared = 0
+    fields_unlinked = 0
+    cleanup = manifest.document_cleanup
+    if cleanup is not None:
+        if cleanup.clear_vanish:
+            vanish_cleared = clear_vanish_in_document(doc_root)
+            cleanup_logs.append(f"[DOCUMENT_CLEANUP] vanish_cleared={vanish_cleared}")
+        if cleanup.unlink_fields or cleanup.clear_ref_bookmarks:
+            u_res = unlink_fields_in_document(
+                doc_root, clear_ref_bookmarks=cleanup.clear_ref_bookmarks
+            )
+            fields_unlinked = u_res.fields_unlinked
+            cleanup_logs.append(
+                f"[DOCUMENT_CLEANUP] fields_unlinked={u_res.fields_unlinked}, "
+                f"runs_removed={u_res.runs_removed}, "
+                f"empty_fields_removed={u_res.empty_fields_removed}, "
+                f"bookmarks_removed={u_res.bookmarks_removed}"
+            )
     resolved = resolve_edits(list(doc_root.iter(f"{W}p")), manifest.edits)
     rt = PatchRuntime(
         doc_root=doc_root,
@@ -222,7 +247,7 @@ def patch_ooxml_parts(
         timestamp_iso=timestamp_iso,
         media_inputs=media_inputs,
     )
-    state = PatchState(next_comment_id=comm_init.next_comment_id)
+    state = PatchState(next_comment_id=comm_init.next_comment_id, applied_log=cleanup_logs)
 
     norm = manifest.style_normalization
     if norm is not None:
@@ -254,5 +279,7 @@ def patch_ooxml_parts(
             state=state,
             extra_rels_xmls=extra_rels_xmls,
             has_existing_comments=parts.comments_xml is not None,
+            vanish_cleared=vanish_cleared,
+            fields_unlinked=fields_unlinked,
         )
     )

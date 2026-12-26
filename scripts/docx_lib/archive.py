@@ -228,6 +228,8 @@ def apply_patch(
             ole_objects_removed=outcome.ole_objects_removed,
             media_replaced=outcome.media_replaced,
             media_removed=len(outcome.removed_media_paths),
+            vanish_cleared=outcome.vanish_cleared,
+            fields_unlinked=outcome.fields_unlinked,
         )
     finally:
         if own_tmp_dir is not None:
@@ -252,7 +254,9 @@ def render_report_markdown(report: PatchReport) -> str:
             f"Media replaced: {report.media_replaced}, "
             f"Media removed: {report.media_removed}, "
             f"Comments added: {report.comments_added}, "
-            f"Comments removed: {report.comments_removed}"
+            f"Comments removed: {report.comments_removed}, "
+            f"Vanish cleared: {report.vanish_cleared}, "
+            f"Fields unlinked: {report.fields_unlinked}"
         ),
         "",
         "## Applied edits",
